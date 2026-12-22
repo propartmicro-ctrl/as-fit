@@ -354,6 +354,78 @@ const ASHR=(()=>{
  return api
 })();
 </script>
+<style>
+/* collection (badges, chests, relics) */
+:root{--t-bg:#fff;--t-soft:#f1f3f7;--t-ink:#0e0f12;--t-mut:#5b6070;--t-off:#dfe2e9;--t-offi:#8d93a2;--t-r0:#5b6070;--t-r1:#2546ff;--t-r2:#6236e0;--t-r3:#8a5a00}
+.t-c{display:flex;align-items:center;gap:12px;background:var(--t-card,var(--t-bg));color:var(--t-ink);border-radius:18px;padding:12px 14px;margin-bottom:10px}
+.t-i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;flex:none;background:#0e0f12;color:#fff}.t-e{flex:none;display:flex}.t-c svg,#astro svg,.t-g svg{display:block}
+.t-m{flex:1;min-width:0;line-height:1.3}.t-m b{display:block;font-size:15px;font-weight:700}.t-m small{font-size:13px;color:var(--t-mut)}
+.t-b{border:0;border-radius:14px;min-height:44px;padding:0 16px;font:600 15px/1.2 Inter,system-ui,sans-serif;background:var(--t-ink);color:var(--t-bg);cursor:pointer;flex:none}.t-b.g{background:none;box-shadow:inset 0 0 0 1px var(--t-off);color:var(--t-ink)}.t-b.w{width:100%;min-height:48px}
+#astro{border:0;border-radius:22px;padding:18px;max-width:520px;width:calc(100% - 24px);max-height:88vh;overflow:auto;background:var(--t-bg);color:var(--t-ink);font:16px/1.5 Inter,system-ui,sans-serif}#astro::backdrop{background:#0e0f1299}
+#astro h2{font:900 22px/1.15 Archivo,sans-serif;font-stretch:112%;margin:0;letter-spacing:0;color:inherit}.t-h h3{font:800 18px/1.2 Archivo,sans-serif;font-stretch:112%;margin:0;letter-spacing:0;color:inherit}
+.t-x{display:flex;justify-content:space-between;align-items:center;gap:10px}.t-cl{border:0;background:none;width:44px;height:44px;min-height:44px;margin:-6px -8px -6px 0;padding:0;border-radius:12px;display:grid;place-items:center;color:inherit;cursor:pointer;flex:none}
+#astro .t-b:focus-visible,.t-b:focus-visible,.t-cl:focus-visible{outline:3px solid #1ea7ff;outline-offset:2px}
+.t-n{font-size:14px;color:var(--t-mut);margin:6px 0 12px}
+.t-h{display:flex;justify-content:space-between;align-items:baseline;margin:18px 0 8px}.t-h span{font-size:14px;color:var(--t-mut)}
+.t-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.t-t{background:var(--t-soft);border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;overflow-wrap:break-word;min-width:0}.t-t b{font-size:13px;line-height:1.25;margin-top:8px;max-width:100%}.t-t small{font-size:12px;line-height:1.3;color:var(--t-mut);margin-top:2px;max-width:100%}.t-t.off b{color:var(--t-mut);font-weight:600}
+.t-p{width:70%;height:5px;border-radius:9px;background:var(--t-off);margin-top:auto;overflow:hidden}.t-t.off small{margin-bottom:7px}.t-p i{display:block;height:100%;background:var(--t-ink);border-radius:9px}
+.t-r{text-align:center;padding-top:6px}.t-r p{margin:6px 0}.t-pop{display:grid;place-items:center;margin:14px 0 16px;animation:tpop .45s ease-out}.t-f{display:grid;gap:8px;margin-top:16px}
+@keyframes tpop{from{transform:scale(.6);opacity:0}}@media (prefers-reduced-motion:reduce){.t-pop{animation:none}}
+</style>
+<script>/*ASTRO*/
+const UNI={n:"L’atelier du cadreur",d:"Les outils d’un artisan qui règle un vélo au millimètre.",shape:"hexa",g:"frame",ac:"#0a7068",ink:"#fff",
+ relics:[["Crayon d’atelier",0,"pencil"],["Réglet d’acier",0,"ruler"],["Tube d’acier",0,"tube"],["Cale",0,"wedge"],["Clé de six",0,"wrench"],["Écrou de potence",0,"nut"],["Goutte de brasure",0,"drop"],["Fil à plomb",1,"plumb"],["Équerre",1,"setsq"],["Niveau à bulle",1,"level"],["Compas",1,"divider"],["Roue rayonnée main",1,"wheel"],["Pignon taillé",1,"gear"],["Flamme du chalumeau",2,"flame"],["Plan d’époque",2,"scroll"],["Sceau du cadreur",2,"seal"],["Cadre parfait",3,"frame"],["Nombre d’or",3,"spiral"]]};
+/* AS Coaching · collection: badges, chests and relics. Same module in every AS app, one independent
+   collection per app: it only reads what was done in this app, nobody needs the others to complete it.
+   Kept in the app's own data as tro.o = {chest: relic}, where a chest is a day ("2026-12-22") or a badge ("b-id")
+   and a relic is its position in the list below (never reorder that list). */
+const ASTRO=(()=>{
+const RN=['Commune','Rare','Épique','Légendaire'],RC=['#6f788b','#2546ff','#7c4dff','#b87a00'];
+const e=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* line drawings on a 24 px grid */
+const G={frame:'<circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16 9 8h6l3.5 8M9 8l3 8 3-8M12 16H5.5M8 6h2M15 8l-1-3h3"/>',pencil:'<path d="M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5zM13.5 7l3.5 3.5"/>',ruler:'<path d="M2 8h20v8H2zM6 8v3M10 8v4M14 8v3M18 8v4"/>',tube:'<path d="M6 21 3 18 18 3l3 3zM15 6l3 3"/>',wedge:'<path d="M3 19 21 9v10zM3 19h18"/>',wrench:'<path d="M20 6.5a5 5 0 0 1-7 5.5l-7.5 8-2.5-2.5L11 10a5 5 0 0 1 5.5-7L14 6l1 3 3 1z"/>',nut:'<path d="M12 2.5l8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3z"/><circle cx="12" cy="12" r="3.5"/>',drop:'<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3zM9 15a3 3 0 0 0 3 3"/>',plumb:'<path d="M12 2v10M7 2h10M9 12h6l1 4-4 6-4-6z"/>',setsq:'<path d="M4 3v18h18zM8 13v4h4z"/>',level:'<rect x="2" y="8" width="20" height="8" rx="2"/><path d="M9 8v8M15 8v8"/><circle cx="12" cy="12" r="1"/>',divider:'<circle cx="12" cy="5" r="2"/><path d="M11 7 6 21M13 7l5 14M8 15a7 7 0 0 0 8 0"/>',wheel:'<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2.5V10M12 14v7.5M2.5 12H10M14 12h7.5"/>',gear:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.5"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22M5 5l2.4 2.4M16.6 16.6 19 19M19 5l-2.4 2.4M7.4 16.6 5 19"/>',flame:'<path d="M12 21c-4 0-6.5-2.6-6.5-6 0-4 4-5 4-11 4.5 2 9 6 9 11 0 3.4-2.5 6-6.5 6z"/><path d="M12 21c-2-1-2.5-3 0-6 2.5 3 2 5 0 6z"/>',scroll:'<path d="M6 4h12v14a2 2 0 0 0 2 2H8a2 2 0 0 1-2-2zM6 4a2 2 0 0 0-2 2v2h2M10 9h5M10 13h5"/>',seal:'<circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 21l5-3 5 3-1.5-7M12 6.5v5M9.5 9h5"/>',spiral:'<path d="M12 12a2 2 0 0 1 2 2 3.5 3.5 0 0 1-7 0 5.5 5.5 0 0 1 11 0 8 8 0 0 1-16-1A9.5 9.5 0 0 1 12 3"/>',one:'<path d="M9 7l4-3v16M9 20h8"/>',cam:'<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/>',star:'<path d="M12 3l2.8 5.9 6.2.8-4.6 4.3 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.7l6.2-.8z"/>',check:'<path d="M4 12.5 10 18 20 6"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',up:'<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>',cal:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4"/>',gem:'<path d="M7 4h10l4 5-9 12L3 9zM3 9h18"/>'};
+const ring=(n,a,b)=>{let d='';for(let i=0;i<2*n;i++){const t=Math.PI*i/n-Math.PI/2,r=i%2?b:a;d+=(i?'L':'M')+(24+r*Math.cos(t)).toFixed(1)+' '+(24+r*Math.sin(t)).toFixed(1)}return d+'z'};
+const SHAPE={sceau:ring(14,22.5,20),borne:'M7 44V20a17 17 0 0 1 34 0v24z',goutte:'M24 2c8 9 16 17 16 27a16 16 0 0 1-32 0C8 19 16 11 24 2z',rose:ring(8,23,18.5),rouage:ring(10,23,18.5),hexa:'M24 2l19 11v22L24 46 5 35V13z',petale:'M24 3a11 11 0 0 1 10.5 11A11 11 0 0 1 45 24a11 11 0 0 1-10.5 10A11 11 0 0 1 24 45a11 11 0 0 1-10.5-11A11 11 0 0 1 3 24a11 11 0 0 1 10.5-10A11 11 0 0 1 24 3z',graine:'M24 2c13 7 19 14 19 23 0 12-8 21-19 21S5 37 5 25C5 16 11 9 24 2z',etoile:ring(12,23,17.5),losange:'M24 2l22 22-22 22L2 24z',ecu:'M24 3l17 6v13c0 11-7.5 19-17 23C14.5 41 7 33 7 22V9z'};
+const svg=(shape,fill,g,ink,z)=>`<svg width="${z}" height="${z}" viewBox="0 0 48 48" aria-hidden="true"><path d="${SHAPE[shape]}" fill="${fill}" stroke="${fill}" stroke-width="2" stroke-linejoin="round"/><g transform="translate(13 ${shape==='goutte'?17:shape==='graine'?15:shape==='borne'?14:shape==='ecu'?11.5:13}) scale(.917)" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${G[g]||''}</g></svg>`;
+const OFF='var(--t-off)',CH='<path d="M3 11V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v3M3 11h18v9H3zM10 11v3h4v-3"/>';
+let A=null,U=null;
+const st=()=>{const t=A.S().tro;return t&&t.o||{}};
+const good=i=>Number.isInteger(i)&&i>=0&&i<U.relics.length;
+const own=()=>{const n={};Object.values(st()).forEach(i=>{if(good(i))n[i]=(n[i]||0)+1});return n};
+/* badge: [id, name, how, value, target, drawing] */
+const bad=()=>{const x=A.x();x.rel=Object.keys(own()).length;return A.badges.map(([id,n,d,k,t,g])=>({id,n,d,v:Math.max(0,+x[k]||0),t,g,on:(+x[k]||0)>=t}))};
+const wait=B=>{const o=st();return[...B.filter(b=>b.on).map(b=>'b-'+b.id),...[...new Set(A.days())].sort()].filter(k=>!(k in o))};
+const off=()=>!A||!!(A.off&&A.off());
+const pick=()=>{const x=Math.random(),r=x<.03?3:x<.13?2:x<.45?1:0,p=U.relics.map((t,i)=>[t[1],i]).filter(t=>t[0]===r);return p[Math.floor(Math.random()*p.length)][1]};
+const take=ks=>{const o={...st()},had=new Set(Object.values(o)),out=ks.map(k=>{const i=pick(),nw=!had.has(i);had.add(i);o[k]=i;return{i,nw,k}});A.S().tro={o};A.save();return out};
+const pl=(n,a,b)=>n+'\u00a0'+(n>1?b:a);
+const rel=(i,z,on=true)=>svg(U.shape,on?RC[U.relics[i][1]]:OFF,U.relics[i][2],on?'#fff':'var(--t-offi)',z);
+const grids=(B=bad())=>{const o=own(),n=Object.keys(o).length;return `<div class="t-h"><h3>Badges</h3><span>${B.filter(b=>b.on).length} / ${B.length}</span></div><div class="t-g">${B.map(b=>`<div class="t-t${b.on?'':' off'}">${svg('ecu',b.on?U.ac:OFF,b.g,b.on?U.ink:'var(--t-offi)',44)}<b>${e(b.n)}</b><small>${e(b.d)}</small>${!b.on&&b.t>1?`<span class="t-p" role="img" aria-label="${Math.floor(b.v)} sur ${b.t}"><i style="width:${Math.min(100,100*b.v/b.t).toFixed(0)}%"></i></span>`:''}</div>`).join('')}</div>
+ <div class="t-h"><h3>Reliques</h3><span>${n} / ${U.relics.length}</span></div><p class="t-n">${e(A.rule)} Chaque badge en offre un de plus. Une relique par coffre.</p><div class="t-g">${U.relics.map((t,i)=>o[i]?`<div class="t-t">${rel(i,44)}<b>${e(t[0])}</b><small>${RN[t[1]]}${o[i]>1?' · ×\u00a0'+o[i]:''}</small></div>`:`<div class="t-t off">${rel(i,44,false)}<b>À découvrir</b><small>${RN[t[1]]}</small></div>`).join('')}</div>`};
+/* chests waiting: nothing is shown when there is none */
+const top=()=>{if(off())return'';const B=bad(),w=wait(B),nb=w.filter(k=>k.startsWith('b-')).map(k=>B.find(b=>'b-'+b.id===k).n);if(!w.length)return'';
+ return `<div class="t-c"><span class="t-i">${`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CH}</svg>`}</span><span class="t-m"><b>${pl(w.length,'coffre à ouvrir','coffres à ouvrir')}</b><small>${nb.length===1?'Nouveau badge\u00a0: '+e(nb[0]):nb.length?nb.length+' nouveaux badges':w.length>1?'Une relique dans chacun':'Une relique t’attend'}</small></span><button type="button" class="t-b" data-tro="open">Ouvrir</button></div>`};
+const line=()=>{if(off())return'';const B=bad();return `<div class="t-c"><span class="t-e">${svg(U.shape,U.ac,U.g,U.ink,42)}</span><span class="t-m"><b>${e(U.n)}</b><small>${B.filter(b=>b.on).length} / ${B.length} badges · ${Object.keys(own()).length} / ${U.relics.length} reliques</small></span><button type="button" class="t-b g" data-tro="all">Voir</button></div>`};
+let D=null;
+const show=h=>{if(!D){D=document.createElement('dialog');D.id='astro';D.setAttribute('aria-label','Ta collection');document.body.appendChild(D);D.addEventListener('close',()=>A.after())}D.innerHTML=h;if(!D.open)D.showModal();D.scrollTop=0;const f=D.querySelector('[data-first]');if(f)f.focus({preventScroll:true})};
+const all=()=>{const n=wait(bad()).length;show(`<div class="t-x"><h2>${e(U.n)}</h2><button type="button" class="t-cl" data-tro="close" data-first aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="t-n">${e(U.d)}</p>${n?`<button type="button" class="t-b w" data-tro="open">Ouvrir ${n>1?'mes '+n+' coffres':'mon coffre'}</button>`:''}${grids()}`)};
+const foot=(n,x)=>`<div class="t-f">${n?`<button type="button" class="t-b w" data-tro="open" data-first>Ouvrir le suivant (${n})</button>${n>2?`<button type="button" class="t-b g w" data-tro="every">Tout ouvrir</button>`:''}`:''}<button type="button" class="t-b g w" data-tro="all">Voir la collection</button><button type="button" class="t-b g w" data-tro="close" ${n?'':'data-first'}>Fermer</button></div>`;
+const open=()=>{const w=wait(bad());if(!w.length)return all();const r=take([w[0]])[0],B=bad(),b=r.k.startsWith('b-')&&B.find(x=>'b-'+x.id===r.k),t=U.relics[r.i],o=own();
+ show(`<div class="t-r"><p class="t-n">${b?'Badge « '+e(b.n)+' »':'Coffre du '+new Date(r.k+'T12:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}</p><div class="t-pop">${rel(r.i,132)}</div><h2>${e(t[0])}</h2><p><b style="color:${'var(--t-r'+t[1]+')'}">Relique ${RN[t[1]].toLowerCase()}</b></p><p class="t-n">${r.nw?'Nouvelle pièce pour ta collection.':'Tu l’as maintenant en '+o[r.i]+' exemplaires.'} ${Object.keys(o).length} / ${U.relics.length} trouvées.</p></div>${foot(wait(B).length)}`)};
+const every=()=>{const got=[];for(let k=0;k<5;k++){const w=wait(bad());if(!w.length)break;got.push(...take(w))}const c={};got.forEach(g=>{const x=c[g.i]=c[g.i]||{n:0};x.n++;if(g.nw)x.nw=1});
+ show(`<div class="t-x"><h2>${pl(got.length,'coffre ouvert','coffres ouverts')}</h2></div><p class="t-n">${pl(Object.values(c).filter(x=>x.nw).length,'nouvelle relique','nouvelles reliques')}.</p><div class="t-g">${Object.keys(c).map(Number).sort((a,b)=>U.relics[b][1]-U.relics[a][1]||a-b).map(i=>`<div class="t-t">${rel(i,44)}<b>${e(U.relics[i][0])}</b><small>${c[i].nw?'Nouvelle':'Déjà trouvée'}${c[i].n>1?' · ×\u00a0'+c[i].n:''}</small></div>`).join('')}</div>${foot(0)}`)};
+document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.closest('[data-tro]');if(!t||off())return;({open,every,all,close:()=>D&&D.close()})[t.dataset.tro]()});
+const ds=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+return{init:o=>{A=o;U=UNI},top,line,grids,
+ /* two devices: opened chests are united */
+ merge:(a,b)=>{const o={};[a,b].forEach(t=>{if(t&&t.o&&typeof t.o==='object')Object.entries(t.o).forEach(([k,i])=>{if(/^(\d{4}-\d\d-\d\d|b-[\w-]{1,30})$/.test(k)&&Number.isInteger(i)&&i>=0&&i<99)o[k]=i})});return{o}},
+ day:t=>ds(new Date(t)),sum:(l,f)=>l.reduce((a,r)=>a+(+f(r)||0),0),max:(l,f)=>l.reduce((a,r)=>Math.max(a,+f(r)||0),0),
+ /* longest run of weeks with at least n different days */
+ weeks:(days,n)=>{const by={};new Set(days).forEach(d=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()-(x.getDay()+6)%7);const k=ds(x);by[k]=(by[k]||0)+1});let best=0,cur=0,prev=0;
+  Object.keys(by).filter(k=>by[k]>=n).sort().forEach(k=>{const t=new Date(k+'T12:00').getTime();cur=prev&&Math.round((t-prev)/864e5)===7?cur+1:1;prev=t;best=Math.max(best,cur)});return best},
+ _:{G,wait:()=>wait(bad()),bad}}})();
+/*END-ASTRO*/</script>
 <script>
 (function () {
 "use strict";
@@ -672,6 +744,7 @@ function hydrate(p) {
   s.upd = isNum(p.upd) ? p.upd : 0;
   if (p.del && typeof p.del === "object") Object.keys(p.del).forEach((k) => { if (okId(k) && isNum(p.del[k])) s.del[k] = p.del[k]; });
   s.sessions = (Array.isArray(p.sessions) ? p.sessions : []).filter((x) => x && okId(x.id) && isNum(x.xp) && /^\d{4}-\d\d-\d\d$/.test(x.day)).slice(-400);
+  s.tro = ASTRO.merge(null, p.tro);
   s.onboarded = !!p.onboarded || s.analyses.length > 0;
   if (Array.isArray(p.checklist)) s.checklist = CHECKLIST.map((_, i) => !!p.checklist[i]);
   return s;
@@ -700,7 +773,7 @@ function payload() {
     rider: state.rider, bikes: state.bikes, activeBikeId: state.activeBikeId, settings: state.settings,
     analyses: state.analyses, currentId: state.currentId, baselineByBike: state.baselineByBike,
     pendingAdjustment: state.pendingAdjustment, adjustments: state.adjustments,
-    selectedDrillId: state.selectedDrillId, onboarded: state.onboarded, checklist: state.checklist
+    selectedDrillId: state.selectedDrillId, onboarded: state.onboarded, checklist: state.checklist, tro: state.tro
   };
 }
 let saveTimer = null;
@@ -715,6 +788,10 @@ function persist() {
 }
 
 let state = loadState();
+ASTRO.init({S:()=>state,save:()=>{persist()},after:()=>render(),off:()=>false,rule:"Un coffre par jour de mesure ou de séance technique.",
+ days:()=>[...state.sessions.map((x) => x.day), ...state.analyses.filter((a) => a.source !== 'demo').map((a) => ASTRO.day(a.createdAt))],
+ x:()=>(() => { const M = state.analyses.filter((a) => a.source !== 'demo'), D = state.sessions; return { m: M.length, a: state.adjustments.length, v: new Set(M.map((a) => a.afterAdjustmentId).filter(Boolean)).size, q: M.filter((a) => a.quality && a.quality.checklist >= 5).length, s: D.length, h: ASTRO.sum(D, (x) => x.min) / 60, k: new Set(D.map((x) => x.drill).filter(Boolean)).size, b: state.bikes.filter((b) => !b.auto).length, w: ASTRO.weeks([...D.map((x) => x.day), ...M.map((a) => ASTRO.day(a.createdAt))], 1) }; })(),
+ badges:[["m1","Premier relevé","1 mesure","m",1,"one"],["m5","Œil de mesureur","5 mesures","m",5,"cam"],["m20","Maître mesureur","20 mesures","m",20,"star"],["b1","Mon vélo","1 vélo renseigné","b",1,"frame"],["a1","Premier réglage","1 réglage noté","a",1,"wrench"],["v1","Contrôle qualité","1 réglage vérifié par une mesure","v",1,"check"],["v5","Au millimètre","5 réglages vérifiés","v",5,"target"],["q1","Prise soignée","1 mesure, préparation complète","q",1,"level"],["s5","Coup de pédale","5 séances techniques","s",5,"wheel"],["s20","Geste sûr","20 séances techniques","s",20,"up"],["reg","Suivi régulier","4 semaines de suite","w",4,"cal"],["rel","Bel outillage","10 reliques différentes","rel",10,"gem"]]});
 
 /* Sélecteurs */
 const activeBike = () => state.bikes.find((b) => b.id === state.activeBikeId) || state.bikes[0];
@@ -1271,7 +1348,7 @@ function viewAccueil() {
   const a = currentAnalysis();
   const list = bikeAnalyses();
   const hello = state.rider.firstName ? `Bonjour ${esc(state.rider.firstName)}` : "Bienvenue";
-  let html = AS.login() + pendingBanner();
+  let html = AS.login() + ASTRO.top() + pendingBanner();
 
   if (!a) {
     html += `<section class="card" style="padding:24px">
@@ -1288,7 +1365,7 @@ function viewAccueil() {
         <button class="btn btn-lg" data-action="tab" data-tab="profil">${icon("bike", 19)}Configurer mon vélo</button>
         <button class="btn btn-ghost btn-lg" data-action="load-scenario" data-id="saddle_too_high">Voir un exemple</button>
       </div>
-    </section>` + AS.strap() + AS.bossCard();
+    </section>` + AS.strap() + AS.bossCard() + '<div style="margin-top:14px">' + ASTRO.line() + '</div>';
     return html;
   }
 
@@ -1324,7 +1401,7 @@ function viewAccueil() {
         <p class="small muted">Refilme après chaque réglage ou toutes les quelques semaines pour suivre ta position.</p>
         <button class="btn btn-primary btn-block mt-s" data-action="tab" data-tab="mesure">${icon("camera", 17)}Mesurer une vidéo</button>
       </section>
-      ${AS.strap()}${AS.bossCard()}
+      ${AS.strap()}${AS.bossCard()}${ASTRO.line()}
     </div>
   </div>`;
   return html;
@@ -2620,6 +2697,7 @@ function markGone(old) {
   [...old.bikes, ...old.analyses, ...old.adjustments].forEach((x) => { if (!keep.has(x.id)) state.del[x.id] = now; });
   keep.forEach((id) => { delete state.del[id]; });
   const have = new Set(state.sessions.map((x) => x.id));
+  state.tro = ASTRO.merge(old.tro, state.tro);
   state.sessions = [...old.sessions.filter((x) => !have.has(x.id)), ...state.sessions];
 }
 // Deux appareils : mesures, réglages et vélos sont réunis ; pour un même élément, le plus récent gagne.
@@ -2633,6 +2711,7 @@ function mergeStates(a, b) {
   [...x.bikes, ...o.bikes].forEach((e) => { if (!m.del[e.id] && (!byBike[e.id] || (e.at || 0) >= (byBike[e.id].at || 0))) byBike[e.id] = e; });
   m.analyses = uni("analyses").sort((p, q) => q.createdAt.localeCompare(p.createdAt)).slice(0, MAX_ANALYSES);
   m.adjustments = uni("adjustments").sort((p, q) => String(q.date).localeCompare(String(p.date))).slice(0, MAX_ADJUSTMENTS);
+  m.tro = ASTRO.merge(x.tro, o.tro);
   m.sessions = uni("sessions").sort((p, q) => p.day.localeCompare(q.day));
   let bikes = Object.values(byBike);
   const used = (e) => m.analyses.some((z) => z.bikeId === e.id) || m.adjustments.some((z) => z.bikeId === e.id);
