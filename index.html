@@ -235,6 +235,7 @@ details.card[open] > summary .chev{transform:rotate(90deg)}
 .pmb.sel{background:#d3f0ed;border-color:var(--accent);color:var(--ink)}
 .pmb.out{background:rgba(251,191,36,.08);border-color:rgba(251,191,36,.3);color:#6f4c00}
 .pmb button{border:0;background:var(--soft);border-radius:99px;width:28px;height:28px;cursor:pointer;display:grid;place-items:center;padding:0;color:var(--muted)}
+.cfs{display:inline-flex;gap:4px}.cf{min-width:44px;height:44px;border-radius:11px;border:1px solid var(--line-2);background:#fff;font-weight:700;cursor:pointer}.cf.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .progress{height:8px;border-radius:99px;background:rgba(148,163,184,.14);overflow:hidden}
 .progress > div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .2s}
 .auto-panel{padding:14px;border-radius:13px;border:1px solid rgba(0,179,164,.3);background:linear-gradient(180deg,rgba(0,179,164,.10),rgba(0,179,164,.03))}
@@ -262,7 +263,7 @@ details.card[open] > summary .chev{transform:rotate(90deg)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .overlay{position:fixed;inset:0;z-index:80;background:#0e0f1299;display:flex;align-items:flex-end;justify-content:center;padding:14px;animation:fade .15s}
 @media (min-width:640px){.overlay{align-items:center}}
-.modal{width:100%;max-width:480px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:18px;padding:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.8);animation:rise .2s}
+.modal{width:100%;max-width:480px;max-height:90vh;overflow:auto;background:var(--panel-2);border:1px solid var(--line-2);border-radius:18px;padding:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.8);animation:rise .2s}
 .modal h3{margin:0 0 8px;font-size:17px;font-weight:800}
 @keyframes fade{from{opacity:0}}
 @keyframes rise{from{transform:translateY(12px);opacity:0}}
@@ -434,7 +435,7 @@ return{init:o=>{A=o;U=UNI},top,line,grids,
 /* ==========================================================================
    1. CONSTANTES & RÉFÉRENTIELS
    ========================================================================== */
-const APP_VERSION = "2026.12.22";
+const APP_VERSION = "2026.12.23";
 const STORAGE_KEY = "as_fit_v1";
 const LEGACY_KEYS = ["bikefit_studio_v4", "bikefit_studio_hometrainer_v3", "bikefit_studio_hometrainer_v2"];
 const MAX_ANALYSES = 60;
@@ -467,6 +468,16 @@ const METRIC_HELP = {
     title: "Buste & dérive posturale",
     summary: "Inclinaison du buste (hanche → épaule) par rapport à l'horizontale, et son évolution au fil de la vidéo.",
     advice: "La plage typique dépend de la position choisie pour le vélo. Une dérive négative marquée (le buste descend au fil de la prise) oriente vers du gainage plutôt que vers un changement de réglage."
+  },
+  arm: {
+    title: "Ouverture du bras",
+    summary: "Angle entre le buste et le bras, à l'épaule. Mesuré vers le poignet sur route, vers le coude sur prolongateurs.",
+    advice: "Grand angle : position allongée, le cintre est loin. Petit angle : position ramassée. Les repères sont indicatifs ; ton confort compte plus que le chiffre."
+  },
+  hiptop: {
+    title: "Hanche en haut du coup de pédale",
+    summary: "Angle entre le buste et la cuisse au moment où il est le plus fermé.",
+    advice: "Plus il est ouvert, plus il est facile de respirer, et de courir après le vélo. Pas de valeur idéale : compare tes propres vidéos."
   },
   pelvis: {
     title: "Bassin & régularité",
@@ -525,7 +536,9 @@ const POINTS = [
   { key: "knee", label: "Genou", hint: "centre du genou, côté externe", required: true, color: "#34d399" },
   { key: "ankle", label: "Cheville", hint: "malléole externe, l'os saillant de la cheville", required: true, color: "#60a5fa" },
   { key: "toe", label: "Pied", hint: "avant du pied, base du petit orteil (facultatif, angle de cheville)", required: false, color: "#c084fc" },
-  { key: "shoulder", label: "Épaule", hint: "articulation de l'épaule (facultatif, angle du buste)", required: false, color: "#f472b6" }
+  { key: "shoulder", label: "Épaule", hint: "articulation de l'épaule (facultatif, angle du buste)", required: false, color: "#f472b6" },
+  { key: "elbow", label: "Coude", hint: "os saillant du coude (facultatif, ouverture du bras)", required: false, color: "#fb923c" },
+  { key: "wrist", label: "Poignet", hint: "centre du poignet (facultatif, ouverture du bras)", required: false, color: "#22d3ee" }
 ];
 
 const CHECKLIST = [
@@ -651,29 +664,46 @@ function rotUp(dx, dyImg, tiltDeg) {
 }
 // Les angles genou/cheville (entre deux segments) ne dépendent pas de l'inclinaison ; le buste (vs horizontale) oui.
 function anglesFromPoints(p, tiltDeg) {
-  let knee = null, ankle = null, torso = null;
+  let knee = null, ankle = null, torso = null, arm = null, elbow = null;
   if (p.hip && p.knee && p.ankle) { const a = angleAt(p.hip, p.knee, p.ankle); if (isNum(a)) knee = 180 - a; }
   if (p.knee && p.ankle && p.toe) ankle = angleAt(p.knee, p.ankle, p.toe);
   if (p.hip && p.shoulder) { const r = rotUp(p.shoulder.x - p.hip.x, p.shoulder.y - p.hip.y, tiltDeg); torso = (Math.atan2(r.w, Math.abs(r.u)) * 180) / Math.PI; }
-  return { knee: r1(knee), ankle: r1(ankle), torso: r1(torso) };
+  // Bras : vers le poignet sur route, vers le coude sur prolongateurs (l'avant-bras y est posé)
+  const hand = activeBike().position === "tt" ? p.elbow : p.wrist;
+  if (p.hip && p.shoulder && hand) arm = angleAt(p.hip, p.shoulder, hand);
+  if (p.shoulder && p.elbow && p.wrist) elbow = angleAt(p.shoulder, p.elbow, p.wrist);
+  return { knee: r1(knee), ankle: r1(ankle), torso: r1(torso), arm: r1(arm), elbow: r1(elbow) };
 }
 const clonePts = (p) => JSON.parse(JSON.stringify(p || {}));
 
 /* ==========================================================================
    3. ÉTAT, PERSISTANCE, MIGRATION
    ========================================================================== */
+const has1 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const mmTxt = (d) => fmt(Math.abs(d), Math.abs(d) % 1 ? 1 : 0, " mm");
+const ACTION = {
+  saddleHeightMm: (d) => (d > 0 ? "Monter" : "Baisser") + " la selle de " + mmTxt(d),
+  saddleSetbackMm: (d) => (d > 0 ? "Reculer" : "Avancer") + " la selle de " + mmTxt(d),
+  reachMm: (d, tt) => (tt ? (d > 0 ? "Avancer" : "Rapprocher") + " les appuis de " : (d > 0 ? "Éloigner" : "Rapprocher") + " le cintre de ") + mmTxt(d),
+  dropMm: (d, tt) => (d > 0 ? "Baisser " : "Remonter ") + (tt ? "les appuis" : "le cintre") + " de " + mmTxt(d)
+};
+const AERO = { confort: { label: "Confort", torso: [22, 30], d: "Longue distance, ou souplesse limitée." }, equilibre: { label: "Équilibre", torso: [17, 25], d: "Le bon point de départ pour la plupart des triathlètes." }, aero: { label: "Aéro", torso: [12, 20], d: "Courte distance, bonne souplesse, position déjà habituelle." } };
+const PAINS = { kneeF: ["Genou, devant", "Souvent une selle un peu basse."], kneeB: ["Genou, derrière", "Souvent une selle un peu haute."], kneeS: ["Genou, sur le côté", "Regarde d'abord l'orientation des cales."], hip: ["Hanche", "Position trop fermée, ou selle trop haute."], back: ["Bas du dos", "Avant trop bas ou trop loin, ou fatigue du tronc."], neck: ["Nuque, épaules", "Avant trop bas ou trop loin."], hands: ["Mains", "Trop de poids à l'avant, ou poignets cassés."], seat: ["Assise", "Vérifie que la selle est à plat, puis sa largeur."], feet: ["Pieds", "Chaussures trop serrées, ou cales trop en avant."] };
+const GOALS = { confort: ["Rouler sans gêne", "Le confort d'abord, même sur les longues sorties."], perf: ["Aller plus vite", "Une position plus basse, si ton corps la tient."], reprise: ["Débuter ou reprendre", "Une position simple et tolérante."] };
+const FLEX = { 1: ["Je n'atteins pas mes chevilles", "Souplesse limitée"], 2: ["J'atteins mes chevilles ou mes orteils", "Souplesse moyenne"], 3: ["Je pose les doigts ou les mains au sol", "Bonne souplesse"] };
+const DIST = { s: "S ou M", l: "L ou half", xl: "XL, Ironman" };
 function newBike(name, extra) {
-  return Object.assign({ id: uid("bk"), name: name || "Vélo route", position: "endurance", saddleHeightMm: 745, saddleSetbackMm: 58, reachMm: 535, wheelDiameterMm: 668, notes: "" }, extra || {});
+  return Object.assign({ id: uid("bk"), name: name || "Vélo route", position: "endurance", saddleHeightMm: 745, saddleSetbackMm: 58, reachMm: 535, dropMm: null, wheelDiameterMm: 668, notes: "", q: null }, extra || {});
 }
 function defaultState() {
   const bike = newBike("Vélo route home trainer", { auto: true });
   return {
-    activeTab: "accueil", viewMode: "profile", helpKey: null,
-    rider: { firstName: "", heightCm: null, inseamCm: null },
+    activeTab: "accueil", viewMode: "profile", helpKey: null, shot: "normal",
+    rider: { firstName: "", heightCm: null, inseamCm: null, flex: null },
     bikes: [bike], activeBikeId: bike.id,
     settings: { kneeMin: 33, kneeMax: 40, sound: true, autoModel: "full" },
     analyses: [], currentId: null, baselineByBike: {},
-    pendingAdjustment: null, adjustments: [],
+    pendingAdjustment: null, adjustments: [], trials: [],
     selectedDrillId: "DRILL_CADENCE",
     upd: 0, del: {}, sessions: [],
     drillTimer: { skipped: 0, blockIndex: 0, secondsLeft: DRILLS.DRILL_CADENCE.blocks[0].durationSec, isRunning: false, endsAt: null },
@@ -692,10 +722,24 @@ function sanitizeBike(b) {
     saddleHeightMm: numOr(b.saddleHeightMm, d.saddleHeightMm, 300, 1200),
     saddleSetbackMm: numOr(b.saddleSetbackMm, d.saddleSetbackMm, -50, 200),
     reachMm: numOr(b.reachMm, d.reachMm, 200, 900),
-    wheelDiameterMm: numOr(b.wheelDiameterMm, d.wheelDiameterMm, 300, 800),
+    dropMm: b.dropMm == null ? null : numOr(b.dropMm, null, -200, 300),
+    wheelDiameterMm: numOr(b.wheelDiameterMm, d.wheelDiameterMm, 300, 800), q: sanitizeQuiz(b.q),
     notes: typeof b.notes === "string" ? b.notes.slice(0, 400) : "",
     at: isNum(b.at) ? b.at : 0, auto: !!b.auto
   };
+}
+function sanitizeQuiz(q) {
+  if (!q || typeof q !== "object" || !has1(GOALS, q.goal)) return null;
+  const pains = {};
+  Object.keys(PAINS).forEach((z) => { const v = q.pains && q.pains[z]; if (v === 1 || v === 2 || v === 3) pains[z] = v; });
+  return { at: isNum(q.at) ? q.at : 0, goal: q.goal, dist: has1(DIST, q.dist) ? q.dist : "", legs: !!q.legs, pains, flag: !!q.flag, aero: has1(AERO, q.aero) ? q.aero : "" };
+}
+function sanitizeTrial(t) {
+  if (!t || !okId(t.id) || !okId(t.bikeId) || !has1(ACTION, t.field) || !isNum(t.delta) || !t.delta || !(t.cf >= 1 && t.cf <= 5) || !["run", "keep", "revert", "stop"].includes(t.status) || isNaN(Date.parse(t.start))) return null;
+  const st = t.status !== "run" && isNaN(Date.parse(t.end)) ? "run" : t.status, five = (v) => (v >= 1 && v <= 5 ? Math.round(v) : 0);
+  return { id: t.id, bikeId: t.bikeId, field: t.field, delta: t.delta, from: isNum(t.from) ? t.from : null, to: isNum(t.to) ? t.to : null, title: String(t.title || "").slice(0, 120), why: String(t.why || "").slice(0, 600), start: String(t.start), end: st === "run" ? null : String(t.end), status: st, cf: Math.round(t.cf), base: okId(t.base) ? t.base : null, adj: okId(t.adj) ? t.adj : null,
+    log: (Array.isArray(t.log) ? t.log : []).filter((e) => e && okId(e.id) && /^\d{4}-\d\d-\d\d$/.test(e.day || "")).map((e) => ({ id: e.id, own: !!e.own, day: e.day, min: isNum(e.min) ? e.min : 0, cf: five(e.cf), pn: !!e.pn, run: five(e.run) })).slice(-60),
+    ex: (Array.isArray(t.ex) ? t.ex : []).filter(okId).slice(-60), at: isNum(t.at) ? t.at : 0 };
 }
 const okId = (v) => typeof v === "string" && /^[\w-]{1,60}$/.test(v);
 const numsOf = (o) => { const r = {}; Object.keys(o || {}).forEach((k) => { if (isNum(o[k]) || o[k] === null) r[k] = o[k]; }); return r; };
@@ -709,7 +753,8 @@ function sanitizeAnalysis(a, bikeId) {
     sampleCount: isNum(a.sampleCount) ? a.sampleCount : 0, saddleHeightMm: isNum(a.saddleHeightMm) ? a.saddleHeightMm : null,
     metrics: numsOf(a.metrics), kneeSeries: Array.isArray(a.kneeSeries) ? a.kneeSeries.filter(isNum).slice(0, 80) : [],
     quality: q ? Object.assign(numsOf(q), { side: typeof q.side === "string" ? q.side.slice(0, 20) : null }) : undefined,
-    afterAdjustmentId: okId(a.afterAdjustmentId) ? a.afterAdjustmentId : null
+    afterAdjustmentId: okId(a.afterAdjustmentId) ? a.afterAdjustmentId : null,
+    phase: a.phase === "debut" || a.phase === "fin" ? a.phase : null, setup: a.setup && typeof a.setup === "object" ? numsOf(a.setup) : null
   };
 }
 function hydrate(p) {
@@ -721,8 +766,9 @@ function hydrate(p) {
   const fallbackBike = s.bikes[0].id;
   s.analyses = (Array.isArray(p.analyses) ? p.analyses : []).map((a) => sanitizeAnalysis(a, fallbackBike)).filter(Boolean)
     .filter((a) => s.bikes.some((b) => b.id === a.bikeId)).slice(0, MAX_ANALYSES);
-  s.adjustments = (Array.isArray(p.adjustments) ? p.adjustments : []).filter((x) => x && okId(x.id) && ["saddleHeightMm", "saddleSetbackMm", "reachMm"].includes(x.field) && !isNaN(Date.parse(x.date)))
+  s.adjustments = (Array.isArray(p.adjustments) ? p.adjustments : []).filter((x) => x && okId(x.id) && ["saddleHeightMm", "saddleSetbackMm", "reachMm", "dropMm"].includes(x.field) && !isNaN(Date.parse(x.date)))
     .map((x) => Object.assign({}, x, { bikeId: okId(x.bikeId) ? x.bikeId : fallbackBike, label: String(x.label || "Réglage") })).slice(0, MAX_ADJUSTMENTS);
+  s.trials = (Array.isArray(p.trials) ? p.trials : []).map(sanitizeTrial).filter((t) => t && s.bikes.some((b) => b.id === t.bikeId)).slice(0, 40);
   const has = (id) => s.analyses.some((a) => a.id === id);
   s.currentId = has(p.currentId) ? p.currentId : (s.analyses[0] ? s.analyses[0].id : null);
   if (p.baselineByBike && typeof p.baselineByBike === "object") {
@@ -733,6 +779,7 @@ function hydrate(p) {
     s.rider.firstName = typeof p.rider.firstName === "string" ? p.rider.firstName.slice(0, 40) : "";
     s.rider.heightCm = numOr(p.rider.heightCm, null, 100, 230);
     s.rider.inseamCm = numOr(p.rider.inseamCm, null, 50, 120);
+    s.rider.flex = has1(FLEX, p.rider.flex) ? Number(p.rider.flex) : null;
   }
   if (p.settings && typeof p.settings === "object") {
     s.settings.kneeMin = numOr(p.settings.kneeMin, 33, 15, 50);
@@ -773,7 +820,7 @@ function payload() {
     app: "as-fit", version: 1, upd: state.upd, del: state.del, sessions: state.sessions, exportedAt: new Date().toISOString(),
     rider: state.rider, bikes: state.bikes, activeBikeId: state.activeBikeId, settings: state.settings,
     analyses: state.analyses, currentId: state.currentId, baselineByBike: state.baselineByBike,
-    pendingAdjustment: state.pendingAdjustment, adjustments: state.adjustments,
+    pendingAdjustment: state.pendingAdjustment, adjustments: state.adjustments, trials: state.trials,
     selectedDrillId: state.selectedDrillId, onboarded: state.onboarded, checklist: state.checklist, tro: state.tro
   };
 }
@@ -808,7 +855,10 @@ function baselineAnalysis() { return getAnalysis(state.baselineByBike[state.acti
 const currentDrill = () => DRILLS[state.selectedDrillId] || DRILLS.DRILL_CADENCE;
 function targetsFor(bike) {
   const pos = POSITIONS[(bike || activeBike()).position] || POSITIONS.endurance;
-  return Object.assign({ knee: [state.settings.kneeMin, state.settings.kneeMax], torso: pos.torso, posLabel: pos.label }, DYN);
+  const b = bike || activeBike(), tt = b.position === "tt", soft = !tt && ((b.q && b.q.goal !== "perf") || state.rider.flex === 1) ? 3 : 0;
+  // Buste : sur prolongateurs selon le compromis choisi ; sur route, un peu plus haut si confort ou souplesse limitée
+  const torso = tt ? AERO[aeroOf(b)].torso : [pos.torso[0] + soft, pos.torso[1] + soft];
+  return Object.assign({ knee: [state.settings.kneeMin, state.settings.kneeMax], torso, arm: tt ? [75, 100] : [80, 95], posLabel: pos.label }, DYN);
 }
 
 /* ==========================================================================
@@ -884,17 +934,17 @@ function evaluate(m, bike, rel) {
 
   if (f.kneeTooExtended && (f.hipTooHigh || f.kneeVariable)) {
     Object.assign(v, { key: "MIXTE", headline: "Jambe très tendue et bassin mobile : selle probablement haute",
-      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, sous la plage cible (${range}), avec un bassin ou un genou peu stable : signes classiques d'une selle trop haute.${ankleHint} Commence par un micro-réglage de 2 mm puis refilme.`,
+      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, sous la plage cible (${range}), avec un bassin ou un genou peu stable : signes classiques d'une selle trop haute.${ankleHint} Un micro-réglage de 2 mm suffit pour commencer.`,
       actionType: "saddle", actionLabel: "Baisser la selle de 2 mm", deltaMm: -2 });
   } else if (f.kneeTooExtended) {
     const d = kMin - knee > 5 ? -5 : -3;
     Object.assign(v, { key: "REGLAGE", headline: "Selle probablement un peu haute",
-      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, sous la plage cible (${range}) : la jambe se tend beaucoup en bas du coup de pédale.${ankleHint} Baisse la selle de ${-d} mm puis refilme 15 s.`,
+      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, sous la plage cible (${range}) : la jambe se tend beaucoup en bas du coup de pédale.${ankleHint}`,
       actionType: "saddle", actionLabel: `Baisser la selle de ${-d} mm`, deltaMm: d });
   } else if (f.kneeTooFlexed) {
     const d = knee - kMax > 5 ? 5 : 3;
     Object.assign(v, { key: "REGLAGE", headline: "Selle probablement un peu basse",
-      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, au-dessus de la plage cible (${range}) : le genou reste très plié en bas du coup de pédale. Monte la selle de ${d} mm puis refilme 15 s.`,
+      explanation: `Flexion du genou au PMB de ${fmt(knee)}°, au-dessus de la plage cible (${range}) : le genou reste très plié en bas du coup de pédale.`,
       actionType: "saddle", actionLabel: `Monter la selle de ${d} mm`, deltaMm: d });
     if (f.hipTooHigh) obs.push({ tone: "warn", text: "Le bassin oscille aussi : revérifie ce point après le réglage de selle." });
   } else if (f.torsoSlumping && !f.hipTooHigh) {
@@ -946,7 +996,7 @@ function analysisFromScenario(s) {
     quality: Object.assign({ completenessPct: 96, cyclesDetected: 12, cyclesValid: 12, interpolatedPct: 1, tiltDeg: 0.8, meanVis: 0.9, checklist: 5, pxPerMm: 0.443 }, s.q || {}) };
 }
 function addAnalysis(a) {
-  if (a.source !== "demo" && state.pendingAdjustment && state.pendingAdjustment.bikeId === a.bikeId) {
+  if (a.source !== "demo" && a.phase !== "fin" && state.pendingAdjustment && state.pendingAdjustment.bikeId === a.bikeId) {
     a.afterAdjustmentId = state.pendingAdjustment.id;
     state.pendingAdjustment = null;
   }
@@ -954,37 +1004,24 @@ function addAnalysis(a) {
   state.analyses = state.analyses.slice(0, MAX_ANALYSES);
   state.currentId = a.id;
   const ref = getAnalysis(state.baselineByBike[a.bikeId]);
-  if (a.source !== "demo" && (!ref || ref.source === "demo")) state.baselineByBike[a.bikeId] = a.id;
+  if (a.source !== "demo" && a.phase !== "fin" && (!ref || ref.source === "demo")) state.baselineByBike[a.bikeId] = a.id;
   state.onboarded = true;
   go("resultats");
   persist();
 }
 function logAdjustment(bike, field, from, to, reason, analysisId) {
-  const labels = { saddleHeightMm: "Hauteur de selle", saddleSetbackMm: "Recul de selle", reachMm: "Reach" };
+  const labels = { saddleHeightMm: "Hauteur de selle", saddleSetbackMm: "Recul de selle", reachMm: "Reach", dropMm: "Dénivelé selle → avant" };
   bike.at = Date.now(); bike.auto = false;
   const adj = { id: uid("adj"), bikeId: bike.id, date: new Date().toISOString(), field, label: labels[field] || field, from, to, reason, analysisId: analysisId || null };
   state.adjustments.unshift(adj);
   state.adjustments = state.adjustments.slice(0, MAX_ADJUSTMENTS);
   return adj;
 }
-function applyAdjustment() {
-  const a = currentAnalysis();
-  if (!a) return;
-  const bike = bikeById(a.bikeId) || activeBike();
-  const v = evaluate(a.metrics, bike, reliability(a));
-  if (v.actionType !== "saddle" || a.source === "demo" || (isNum(a.saddleHeightMm) && a.saddleHeightMm !== bike.saddleHeightMm)) return;
-  const from = bike.saddleHeightMm, to = Math.round((from + v.deltaMm) * 10) / 10;
-  const adj = logAdjustment(bike, "saddleHeightMm", from, to, v.headline, a.id);
-  bike.saddleHeightMm = to;
-  state.baselineByBike[bike.id] = a.id;
-  state.pendingAdjustment = { id: adj.id, bikeId: bike.id, deltaMm: v.deltaMm };
-  persist();
-  go("mesure");
-  toast(`Selle réglée à ${fmtMm(to)}. Refilme 15 s pour valider.`, "ok");
-}
 function undoAdjustment(id) {
   const adj = state.adjustments.find((x) => x.id === id);
   if (!adj) return;
+  const tr = state.trials.find((t) => t.adj === id && t.status === "run");
+  if (tr) { endTrial(tr, "revert"); toast("Essai annulé, retour au réglage d'avant.", "ok"); return; }
   const bike = bikeById(adj.bikeId);
   if (bike && bike[adj.field] === adj.to) { bike[adj.field] = adj.from; bike.at = Date.now(); }
   state.adjustments = state.adjustments.filter((x) => x.id !== id);
@@ -1260,10 +1297,400 @@ function cameraFigure(mode) {
 }
 
 /* ==========================================================================
+   8 bis. QUESTIONNAIRE, ESSAIS (UN RÉGLAGE À LA FOIS), PREUVE, FATIGUE, TRIATHLON
+   ========================================================================== */
+// Tout est gardé dans la ligne AS Fit du compte (vélo.q, essais, moment de la prise) : aucune table en plus.
+const sevOf = (bike, z) => (bike.q && bike.q.pains[z]) || 0;
+const redFlag = (bike) => !!(bike.q && (bike.q.flag || Object.values(bike.q.pains).some((v) => v >= 3)));
+const setupOf = (b) => ({ h: b.saddleHeightMm, sb: b.saddleSetbackMm, r: b.reachMm, d: b.dropMm });
+const SETUP_KEY = { saddleHeightMm: "h", saddleSetbackMm: "sb", reachMm: "r", dropMm: "d" };
+// Le vélo est-il encore réglé comme pendant cette mesure ? (les anciennes mesures ne gardaient que la selle)
+function sameSetup(a, bike) {
+  if (isNum(a.saddleHeightMm) && a.saddleHeightMm !== bike.saddleHeightMm) return false;
+  if (a.setup && Object.keys(SETUP_KEY).some((f) => isNum(a.setup[SETUP_KEY[f]]) && isNum(bike[f]) && a.setup[SETUP_KEY[f]] !== bike[f])) return false;
+  // réglage sans cote connue : seul l'essai dit qu'il a changé
+  return !state.trials.some((t) => t.bikeId === bike.id && !isNum(t.from) && (t.status === "revert" ? t.start < a.createdAt && t.end > a.createdAt : t.start > a.createdAt));
+}
+const adviceAnalysis = (bike) => { const L = bikeAnalyses(bike.id).filter((a) => a.phase !== "fin" && a.source !== "demo"); return L.find((a) => sameSetup(a, bike)) || L[0] || null; };
+const runningTrial = (bikeId) => state.trials.find((t) => t.bikeId === (bikeId || state.activeBikeId) && t.status === "run") || null;
+
+/* Écart de selle estimé pour ramener le genou dans la plage, par le triangle cuisse / jambe. */
+function saddleNeed(a, bike) {
+  const q = a.quality || {}, H = state.rider.heightCm, k = a.metrics.kneeBdcMedian, [lo, hi] = targetsFor(bike).knee;
+  const f = isNum(q.femurMm) && q.femurMm > 300 && q.femurMm < 560 ? q.femurMm : isNum(H) ? H * 2.45 : null;
+  const s = isNum(q.shankMm) && q.shankMm > 300 && q.shankMm < 560 ? q.shankMm : isNum(H) ? H * 2.46 : null;
+  if (!f || !s || !isNum(k) || (k >= lo && k <= hi)) return null;
+  const D = (deg) => Math.sqrt(f * f + s * s + 2 * f * s * Math.cos((deg * Math.PI) / 180));
+  return Math.round(D(k < lo ? lo + 1 : hi - 1) - D(k));
+}
+const HOWTO = {
+  saddleHeightMm: "Entoure la tige de selle d'un ruban adhésif au ras du cadre, desserre, déplace de la valeur indiquée, puis resserre au couple marqué sur le collier. Ne dépasse jamais le repère de sortie maximale de la tige.",
+  saddleSetbackMm: "Repère la position des rails avec un feutre, desserre le chariot, déplace la selle sans changer son inclinaison, puis resserre au couple indiqué. Vérifie ensuite que la hauteur de selle n'a pas bougé.",
+  reachMm: "Se règle avec une potence d'une autre longueur, ou en déplaçant les appuis sur leurs platines. Si tu n'as jamais démonté une potence, fais-le faire en magasin.",
+  dropMm: "Se règle avec les entretoises sous la potence ou sous les appuis. Garde toujours le serrage de la direction d'origine ; en cas de doute, fais-le faire en magasin."
+};
+const actionTxt = (t, bike) => ACTION[t.field](t.delta, (bike || bikeById(t.bikeId) || activeBike()).position === "tt");
+
+/* Propositions classées. Une seule est proposée à la fois : la première. */
+function advise(a, bike) {
+  const out = { stop: "", old: false, list: [], skipped: [] };
+  if (redFlag(bike)) { out.stop = "Tu as signalé une douleur forte, qui dure ou qui suit une chute ou une opération. Vois d'abord un professionnel de santé : l'appli ne propose pas de réglage tant que c'est le cas."; return out; }
+  if (!a || a.phase === "fin" || a.source === "demo") return out;
+  const m = a.metrics, rel = reliability(a), v = evaluate(m, bike, rel), T = targetsFor(bike), tt = bike.position === "tt", P = (z) => sevOf(bike, z);
+  if (!isNum(m.kneeBdcMedian) || rel.level === "recapture") return out;
+  if (!sameSetup(a, bike)) { out.old = true; return out; }
+  const L = [], add = (field, delta, title, why) => L.push({ field, delta, title, why });
+  const [kMin, kMax] = T.knee, k = m.kneeBdcMedian;
+  if (v.actionType === "saddle") {
+    const need = saddleNeed(a, bike);
+    let d = v.deltaMm, w = `Genou à ${fmt(k)}° en bas du coup de pédale, pour une plage de ${kMin} à ${kMax}°.`;
+    if (isNum(need) && need && Math.sign(need) === Math.sign(d)) {
+      d = Math.sign(d) * clamp(Math.abs(need), 2, v.key === "MIXTE" ? 2 : 5);
+      if (Math.abs(need) > Math.abs(d)) w += ` Il manque environ ${mmTxt(need)} au total : on y va par étapes.`;
+    }
+    if (d < 0 && P("kneeF") || d > 0 && P("kneeB")) { d = Math.sign(d) * 2; w += ` Ta gêne ${d < 0 ? "à l'avant" : "à l'arrière"} du genou va plutôt dans l'autre sens : petit pas de 2 mm, et retour en arrière au moindre doute.`; }
+    else if (d > 0 && P("kneeF") || d < 0 && P("kneeB")) w += ` Cela va dans le même sens que ta gêne ${d > 0 ? "à l'avant" : "à l'arrière"} du genou.`;
+    add("saddleHeightMm", d, d > 0 ? "Selle probablement un peu basse" : "Selle probablement un peu haute", w);
+  } else if (P("kneeF") && !P("kneeB") && k >= kMax - 2) add("saddleHeightMm", 2, "Selle dans la plage, côté bas", `Genou à ${fmt(k)}°, près de la limite de ${kMax}°, et une gêne à l'avant du genou : 2 mm de plus peuvent la réduire.`);
+  else if (P("kneeB") && !P("kneeF") && k <= kMin + 2) add("saddleHeightMm", -2, "Selle dans la plage, côté haut", `Genou à ${fmt(k)}°, près de la limite de ${kMin}°, et une gêne à l'arrière du genou : 2 mm de moins peuvent la réduire.`);
+  const to = m.torsoMedian, arm = m.armMedian, up = P("back") || P("neck") || P("hands"), stiff = state.rider.flex === 1;
+  if (isNum(to)) {
+    if (to < T.torso[0] - 2 || (up && stiff && to < T.torso[1])) add("dropMm", -5, tt ? "Appuis bas pour toi" : "Cintre bas pour toi", `Buste à ${fmt(to)}°, pour un repère de ${T.torso[0]} à ${T.torso[1]}°${up ? ", avec une gêne au dos, à la nuque ou aux mains" : ""}${stiff ? " et une souplesse limitée" : ""}. Remonter l'avant réduit la flexion.`);
+    else if (to > T.torso[1] + 2 && !up && state.rider.flex === 3 && bike.q && bike.q.goal === "perf") add("dropMm", 5, "De la marge pour descendre", `Buste à ${fmt(to)}°, au-dessus du repère de ${T.torso[0]} à ${T.torso[1]}°. Ta souplesse et ton objectif permettent d'essayer un peu plus bas.`);
+  }
+  if (isNum(arm)) {
+    if (arm > T.arm[1] + 5 && (tt || up)) add("reachMm", -10, "Position plutôt allongée", `Bras ouverts à ${fmt(arm)}°, pour un repère de ${T.arm[0]} à ${T.arm[1]}°${up ? ", avec une gêne qui peut venir de là" : ""}.`);
+    else if (tt && arm < T.arm[0] - 5) add("reachMm", 10, "Position plutôt ramassée", `Bras à ${fmt(arm)}°, pour un repère de ${T.arm[0]} à ${T.arm[1]}°.`);
+  }
+  if (tt && (P("hip") || (bike.q && bike.q.legs))) add("saddleSetbackMm", -5, "Ouvrir la hanche", `${P("hip") ? "Gêne à la hanche" : "Jambes lourdes en course après le vélo"} : avancer un peu la selle ouvre l'angle entre la cuisse et le buste.${isNum(m.hipTopMedian) ? ` Hanche à ${fmt(m.hipTopMedian)}° en haut du coup de pédale aujourd'hui.` : ""}`);
+  L.forEach((c) => {
+    const done = state.trials.find((t) => t.bikeId === bike.id && t.field === c.field && Math.sign(t.delta) === Math.sign(c.delta) && t.status === "revert" && Date.now() - Date.parse(t.end || t.start) < 90 * 864e5);
+    (done ? out.skipped : out.list).push(c);
+  });
+  return out;
+}
+
+/* ---------- Sorties AS Bike : lues, jamais modifiées ---------- */
+let RIDES = [], ridesAt = 0;
+const rideTime = (r) => { const x = /^bike-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(r.id); return x ? new Date(+x[1], x[2] - 1, +x[3], +x[4], +x[5], +x[6]).getTime() : Date.parse(r.date + "T12:00:00"); };
+function takeRides(lists) {
+  const by = {};
+  lists.forEach((d) => { if (d && Array.isArray(d.rides)) d.rides.forEach((r) => { if (r && okId(r.id) && /^\d{4}-\d\d-\d\d$/.test(r.date) && !(d.del && d.del[r.id])) by[r.id] = Object.assign(by[r.id] || {}, r); }); });
+  RIDES = Object.values(by).map((r) => ({ id: r.id, day: r.date, at: rideTime(r), t: String(r.t || "Sortie vélo").slice(0, 60), src: r.src === "ht" ? "ht" : r.src === "import" && /trainer/i.test(r.t || "") ? "ht" : String(r.src || ""), min: +r.min || 0, w: +r.ap || 0, np: +r.np || 0, hr: +r.ah || 0, cad: +r.ac || 0, rpe: +r.rpe || 0, cf: r.cf >= 1 && r.cf <= 5 ? +r.cf : 0, pn: !!r.pn })).sort((a, b) => a.at - b.at);
+}
+function localRides() { try { return JSON.parse(localStorage.getItem("as_bike_v1" + (USER ? "_" + USER.id : "")) || "null"); } catch (_e) { return null; } }
+async function loadRides(sb, force) {
+  const loc = localRides(), uid0 = USER && USER.id;
+  if (!state.trials.length) return;
+  if (!RIDES.length || !USER) takeRides([loc]);
+  if (!sb || !USER || (!force && Date.now() - ridesAt < 60000)) return;
+  const { data, error } = await sb.from("as_bike_profils").select("data").eq("user_id", uid0).maybeSingle();
+  if (error || !USER || USER.id !== uid0) return;
+  ridesAt = Date.now(); takeRides([data && data.data, localRides()]);
+}
+
+/* ---------- Un essai : ses sorties, sa conclusion ---------- */
+const TRIAL_RIDES = 3;
+const usable = (e) => !e.min || e.min >= 20;
+// Fenêtres de comparaison : 6 semaines avant et après, sans mordre sur l'essai voisin.
+function windows(t) {
+  const s = Date.parse(t.start), day = 864e5, near = state.trials.filter((x) => x.bikeId === t.bikeId && x.id !== t.id);
+  const prev = Math.max(s - 42 * day, ...near.filter((x) => Date.parse(x.start) < s).map((x) => Date.parse(x.status === "revert" && x.end ? x.end : x.start)));
+  const next = Math.min(s + 42 * day, ...near.filter((x) => Date.parse(x.start) > s).map((x) => Date.parse(x.start)));
+  return { a: prev, b: s, c: t.status === "revert" || t.status === "stop" ? Math.min(next, Date.parse(t.end) || next) : next };
+}
+function trialRides(t) {
+  const w = windows(t), own = t.log.filter((e) => e.own).map((e) => Object.assign({ at: Date.parse(e.day + "T12:00:00") }, e)), used = new Set();
+  const bike = RIDES.filter((r) => r.at > w.b && r.at < w.c && !t.ex.includes(r.id)).map((r) => {
+    const e = t.log.find((x) => x.id === r.id), twin = own.find((x) => !used.has(x.id) && x.day === r.day && (!x.min || Math.abs(x.min - r.min) <= Math.max(5, r.min * .15)));
+    if (twin) used.add(twin.id);
+    const n = e || twin || {};
+    return Object.assign({}, r, { cf: n.cf || r.cf, pn: n.pn == null ? r.pn : n.pn, run: n.run || 0, bike: true });
+  });
+  return [...bike, ...own.filter((x) => !used.has(x.id))].sort((a, b) => a.at - b.at);
+}
+const beforeRides = (t) => { const w = windows(t); return RIDES.filter((r) => r.at > w.a && r.at < w.b && !t.ex.includes(r.id)); };
+/* À puissance égale : on ne compare que des sorties qui se ressemblent (lieu, puissance ±7 %, durée, régularité). */
+function proof(t) {
+  const A = beforeRides(t), Z = trialRides(t), vi = (r) => (r.w && r.np ? r.np / r.w : 1);
+  const ok = (r) => r.min >= 20 && r.w > 0 && r.hr > 0, D = [], C = [], used = new Set();
+  Z.filter((r) => r.bike && ok(r)).forEach((z) => {
+    const M = A.filter((a) => ok(a) && (a.src === "ht") === (z.src === "ht") && Math.abs(a.w - z.w) <= z.w * .07 && Math.abs(vi(a) - vi(z)) <= .06 && a.min / z.min > .6 && a.min / z.min < 1.7);
+    if (!M.length) return;
+    M.forEach((a) => used.add(a.id));
+    // cœur ramené à la même puissance : 1 % de watts en plus demande environ 0,6 % de battements en plus
+    D.push(z.hr - mean(M.map((a) => a.hr * (1 + .6 * (z.w / a.w - 1)))));
+    if (z.cad && M.some((a) => a.cad)) C.push(z.cad - mean(M.filter((a) => a.cad).map((a) => a.cad)));
+  });
+  const cf = Z.filter((r) => r.cf), rp = (l) => mean(l.filter((r) => r.rpe).map((r) => r.rpe)), ru = Z.filter((r) => r.run);
+  return { nA: used.size, nZ: D.length, enough: D.length >= 2 && used.size >= 2, hr: D.length ? median(D) : null, cad: C.length ? median(C) : null, cf: cf.length ? mean(cf.map((r) => r.cf)) : null, nCf: cf.length, run: ru.length ? mean(ru.map((r) => r.run)) : null, rides: Z, anyBike: A.length + Z.filter((r) => r.bike).length > 0, rpA: rp(A), rpZ: rp(Z.filter((r) => r.bike)) };
+}
+const trialAfter = (t) => state.analyses.find((a) => a.bikeId === t.bikeId && a.source !== "demo" && a.phase !== "fin" && a.createdAt > t.start && (!t.end || a.createdAt < t.end)) || null;
+function conclude(t) {
+  const p = proof(t), n = p.rides.filter(usable).length, bike = bikeById(t.bikeId), a = trialAfter(t), b = getAnalysis(t.base), [lo, hi] = targetsFor(bike).knee, R = [];
+  const inB = (x) => x.metrics.kneeBdcMedian >= lo && x.metrics.kneeBdcMedian <= hi, good = a && reliability(a).level !== "recapture";
+  if (p.rides.some((r) => r.pn)) return { k: "revert", n, p, a, txt: "Tu as noté une gêne nouvelle ou plus forte : reviens au réglage d'avant." };
+  if (p.nCf && t.cf && p.cf - t.cf <= -1) return { k: "revert", n, p, a, txt: `Ton confort baisse nettement (${fmt(t.cf, 0)} avant, ${fmt(p.cf)} depuis) : reviens au réglage d'avant.` };
+  if (good && b && inB(b) && !inB(a)) return { k: "revert", n, p, a, txt: "Le genou est sorti de la plage depuis ce réglage : reviens au réglage d'avant." };
+  if (n < TRIAL_RIDES) return { k: "ride", n, p, a, txt: `Encore ${TRIAL_RIDES - n} sortie${TRIAL_RIDES - n > 1 ? "s" : ""} d'au moins 20 min avant de juger. Ne change rien d'autre d'ici là.` };
+  if (!good) return { k: "film", n, p, a, txt: a ? "La dernière vidéo est insuffisante : refilme 15 à 20 s, téléphone au même endroit." : "Tes sorties sont faites. Refilme 15 à 20 s, téléphone au même endroit, pour voir l'effet sur tes angles." };
+  if (p.nCf) R.push(p.cf - t.cf >= .5 ? `confort en hausse (${fmt(t.cf, 0)} puis ${fmt(p.cf)})` : "confort stable");
+  if (b && isNum(a.metrics.kneeBdcMedian)) R.push(`genou de ${fmt(b.metrics.kneeBdcMedian)}° à ${fmt(a.metrics.kneeBdcMedian)}°`);
+  return { k: "keep", n, p, a, txt: "Tu peux garder ce réglage" + (R.length ? " : " + R.join(", ") : "") + "." };
+}
+function startTrial(c, a, cf) {
+  const bike = activeBike();
+  if (runningTrial(bike.id)) return;
+  const from = isNum(bike[c.field]) ? bike[c.field] : null, to = from == null ? null : Math.round((from + c.delta) * 10) / 10;
+  const adj = logAdjustment(bike, c.field, from, to, c.title, a.id); adj.delta = c.delta;
+  if (to != null) bike[c.field] = to;
+  state.baselineByBike[bike.id] = a.id;
+  state.pendingAdjustment = { id: adj.id, bikeId: bike.id, deltaMm: c.delta };
+  state.trials.unshift({ id: uid("tr"), bikeId: bike.id, field: c.field, delta: c.delta, from, to, title: c.title, why: c.why, start: new Date().toISOString(), end: null, status: "run", cf, base: a.id, adj: adj.id, log: [], ex: [], at: Date.now() });
+  state.trials = state.trials.slice(0, 40);
+  persist(); go("accueil"); AS.rides();
+  toast("Essai lancé : un seul réglage à la fois.", "ok");
+}
+function endTrial(t, status) {
+  const bike = bikeById(t.bikeId);
+  t.status = status; t.end = new Date().toISOString(); t.at = Date.now();
+  if (status === "revert" && bike) {
+    if (t.to != null && bike[t.field] === t.to) bike[t.field] = t.from;
+    logAdjustment(bike, t.field, t.to, t.from, "Retour en arrière").delta = -t.delta;
+  }
+  if (state.pendingAdjustment && state.pendingAdjustment.id === t.adj) state.pendingAdjustment = null;
+  persist(); render();
+}
+
+/* ---------- Vues ---------- */
+const CF = ["Très mauvais", "Mauvais", "Moyen", "Bon", "Très bon"];
+const cfBtns = (attrs, cur) => `<div class="cfs" role="group" aria-label="Confort de 1 à 5">${CF.map((l, i) => `<button type="button" class="cf ${cur === i + 1 ? "on" : ""}" ${attrs} data-v="${i + 1}" aria-label="${i + 1} sur 5, ${l.toLowerCase()}" aria-pressed="${cur === i + 1}">${i + 1}</button>`).join("")}</div>`;
+function nextCard(a) {
+  const bike = activeBike(), A = advise(a, bike);
+  if (runningTrial(bike.id)) return "";
+  const box = (b, t) => `<section class="card"><div class="card-head"><h3 class="card-title">${icon("wrench", 18)}Ton prochain réglage</h3></div>${b}${t || ""}</section>`;
+  if (A.stop) return box(`<div class="callout t-bad">${icon("alert", 18)}<div>${esc(A.stop)}</div></div>`, `<button class="btn btn-sm mt-s" data-action="quiz">Revoir mes réponses</button>`);
+  if (A.old) return box(`<p class="small">Un réglage a changé depuis cette mesure. Refilme 15 à 20 s avant d'aller plus loin.</p>`, `<button class="btn btn-primary mt-s" data-action="tab" data-tab="mesure">${icon("camera", 17)}Nouvelle mesure</button>`);
+  const skip = A.skipped.length ? `<p class="xs muted mt-s">Déjà essayé puis annulé, donc écarté : ${esc(A.skipped.map((c) => ACTION[c.field](c.delta, bike.position === "tt").toLowerCase()).join(", "))}. Si la gêne continue, demande l'avis d'un professionnel.</p>` : "";
+  if (!A.list.length) return skip ? box(`<p class="small">Pas d'autre réglage à proposer avec cette mesure.</p>`, skip) : "";
+  const c = A.list[0], cur = bike[c.field], tt = bike.position === "tt";
+  return box(`<p style="font-size:18px;font-weight:800;margin:0">${esc(ACTION[c.field](c.delta, tt))}${isNum(cur) ? ` <span class="muted" style="font-weight:600;font-size:14px;white-space:nowrap">${fmtMm(cur)} → ${fmtMm(cur + c.delta)}</span>` : ""}</p>
+    <p class="small">${esc(c.why)}</p>
+    <button class="btn btn-primary mt-s" data-action="apply-adjustment">${icon("play", 15)}Lancer l'essai</button>
+    <p class="xs muted mt-s">Tu roules ${TRIAL_RIDES} sorties avec ce seul changement, puis tu gardes ou tu reviens en arrière.${bike.q ? "" : " Réponds d'abord au questionnaire pour un conseil plus précis."}</p>
+    ${A.list.length > 1 ? `<p class="xs muted">Ensuite, selon le résultat : ${esc(A.list.slice(1).map((x) => ACTION[x.field](x.delta, tt).toLowerCase()).join(", "))}.</p>` : ""}`, skip);
+}
+function rideRow(t, r, tt) {
+  const k = `data-t="${t.id}" data-id="${esc(r.id)}"`;
+  return `<div class="li" style="display:block"><div class="row between"><div style="min-width:0"><div class="t">${esc(r.bike ? r.t : "Sortie notée ici")}</div><div class="s">${fmtDay(r.day + "T12:00:00")}${r.min ? " · " + r.min + " min" : ""}${r.w ? " · " + r.w + " W" : ""}${r.hr ? " · " + r.hr + " bpm" : ""}${usable(r) ? "" : " · trop courte, non comptée"}</div></div>
+    <button class="btn btn-sm btn-ghost" data-action="ride-out" ${k} aria-label="Retirer cette sortie de l'essai">${r.bike ? "Autre vélo" : "Retirer"}</button></div>
+    ${t.status === "run" ? `<div class="row wrap mt-s" style="gap:8px"><span class="xs muted">Confort</span>${cfBtns(`data-action="ride-cf" ${k}`, r.cf)}<button type="button" class="btn btn-sm ${r.pn ? "btn-danger" : ""}" data-action="ride-pn" ${k} aria-pressed="${!!r.pn}">Gêne nouvelle${r.pn ? " : oui" : " ?"}</button></div>${tt ? `<div class="row wrap mt-s" style="gap:8px"><span class="xs muted">Jambes en course ensuite</span>${cfBtns(`data-action="ride-run" ${k}`, r.run).replace("Confort de", "Jambes de")}</div>` : ""}`
+      : `<div class="xs muted">${r.cf ? "Confort " + r.cf + "/5" : ""}${r.pn ? " · gêne nouvelle" : ""}</div>`}</div>`;
+}
+function proofHtml(t, p) {
+  const row = (l, a, b, c) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td><td class="${c || ""}">`;
+  let rows = "";
+  if (p.cf != null) { const d = p.cf - t.cf; rows += row("Confort", t.cf + "/5", fmt(p.cf) + "/5", d >= .5 ? "good" : d <= -.5 ? "bad" : "") + fmtSigned(d) + "</td></tr>"; }
+  if (p.enough) rows += row("Cœur, à puissance égale", "—", "—", p.hr <= -3 ? "good" : p.hr >= 3 ? "bad" : "") + fmtSigned(Math.round(p.hr), 0, " bpm") + "</td></tr>" + (p.cad != null ? row("Cadence", "—", "—") + fmtSigned(Math.round(p.cad), 0, " tr/min") + "</td></tr>" : "");
+  if (p.run != null) rows += row("Jambes en course", "—", fmt(p.run) + "/5") + "</td></tr>";
+  const say = !p.enough ? (p.anyBike ? "Pas encore assez de sorties comparables dans AS Bike : il en faut au moins 2 avant et 2 après, à puissance proche, avec capteur de puissance et ceinture cardio." : `Avec AS Bike, un capteur de puissance et une ceinture cardio, tu verras aussi si ton cœur bat moins vite à la même puissance. Sans eux, ton confort et la vidéo suffisent pour décider.`)
+    : `${p.nZ} sortie${p.nZ > 1 ? "s" : ""} depuis le réglage, comparée${p.nZ > 1 ? "s" : ""} à ${p.nA} d'avant. ` + (Math.abs(p.hr) < 3 ? "Écart trop petit pour compter : ton cœur travaille pareil." : p.hr < 0 ? "Ton cœur bat moins vite à puissance égale : c'est bon signe." : "Ton cœur bat plus vite à puissance égale : à surveiller.") + " La forme, la chaleur et la fatigue jouent aussi : c'est un indice, pas une certitude.";
+  return `<div class="mt"><b class="small">Avant / après, dans tes sorties</b>${rows ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th></th><th>Avant</th><th>Depuis</th><th>Écart</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}<p class="xs muted mt-s">${say}</p></div>`;
+}
+function trialCard() {
+  const t = runningTrial();
+  if (!t) return "";
+  const bike = activeBike(), c = conclude(t), tt = bike.position === "tt", tone = { revert: "bad", ride: "tech", film: "warn", keep: "ok" }[c.k];
+  const back = t.from != null ? "Revenir à " + fmtMm(t.from) : "Revenir en arrière";
+  return `<section class="card" id="trial" style="margin-bottom:16px"><div class="card-head"><div><h3 class="card-title">${icon("wrench", 18)}Essai en cours</h3><p class="card-sub">Depuis le ${fmtDay(t.start)} · ${esc(bike.name)}</p></div><span class="badge t-${tone}">${Math.min(c.n, TRIAL_RIDES)} / ${TRIAL_RIDES} sorties</span></div>
+    <p style="font-size:18px;font-weight:800;margin:0">${esc(actionTxt(t, bike))}${t.to != null ? ` <span class="muted" style="font-weight:600;font-size:14px;white-space:nowrap">${fmtMm(t.from)} → ${fmtMm(t.to)}</span>` : ""}</p>
+    <div class="callout t-${tone} mt-s"><div>${esc(c.txt)}</div></div>
+    ${c.n ? "" : `<details class="mt-s"><summary class="small" style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--accent)">Comment faire le réglage</summary><p class="small">${HOWTO[t.field]}</p></details>`}
+    <div class="row wrap mt-s">
+      ${c.k === "keep" ? `<button class="btn btn-primary" data-action="trial-keep">${icon("check", 17)}Garder ce réglage</button>` : c.k === "film" ? `<button class="btn btn-primary" data-action="tab" data-tab="mesure">${icon("camera", 17)}Refilmer</button><button class="btn" data-action="trial-keep">Garder sans refilmer</button>` : c.k === "ride" ? `<button class="btn btn-primary" data-action="ride-add">${icon("plus", 16)}J'ai roulé</button>` : ""}
+      <button class="btn ${c.k === "revert" ? "btn-primary" : ""}" data-action="trial-revert">${icon("reset", 16)}${back}</button></div>
+    ${c.p.rides.length ? `<div class="list mt">${c.p.rides.slice(-6).reverse().map((r) => rideRow(t, r, tt)).join("")}</div>` : `<p class="xs muted mt-s">${USER || localRides() ? "Tes sorties AS Bike s'ajoutent ici toutes seules. Sinon, touche « J'ai roulé »." : "Note chaque sortie avec « J'ai roulé »."}${tt ? " Fais au moins un enchaînement vélo puis course." : ""}</p>`}
+    ${c.k !== "ride" && c.p.rides.length ? `<button class="btn btn-sm mt-s" data-action="ride-add">${icon("plus", 15)}Ajouter une sortie</button>` : ""}
+    ${c.p.rides.length ? proofHtml(t, c.p) : ""}</section>`;
+}
+function pastTrials() {
+  const L = state.trials.filter((t) => t.bikeId === state.activeBikeId && t.status !== "run").slice(0, 6);
+  if (!L.length) return "";
+  const S = { keep: ["Gardé", "ok"], revert: ["Annulé", "warn"], stop: ["Interrompu", "neutral"] };
+  return `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("checkCircle", 18)}Tes essais terminés</h3><p class="card-sub">Ce qui a marché pour toi, et ce qui n'a pas marché.</p></div></div>${L.map((t) => { const p = proof(t); return `<details style="border-top:1px solid var(--line)"><summary class="row between" style="cursor:pointer;min-height:52px"><span class="small"><b>${esc(actionTxt(t))}</b><br><span class="xs muted">${fmtDay(t.start)} au ${fmtDay(t.end)}</span></span><span class="badge t-${S[t.status][1]}">${S[t.status][0]}</span></summary>${proofHtml(t, p)}</details>`; }).join("")}</section>`;
+}
+
+/* ---------- Fatigue : début et fin d'une même séance ---------- */
+const pairOf = (a) => {
+  if (!a || a.phase !== "fin") return null;
+  const e = Date.parse(a.createdAt);
+  return state.analyses.find((x) => x.bikeId === a.bikeId && x.phase === "debut" && x.createdAt < a.createdAt && e - Date.parse(x.createdAt) < 864e5) || null;
+};
+const openStart = () => { const s = bikeAnalyses().find((x) => x.phase); return s && s.phase === "debut" && Date.now() - Date.parse(s.createdAt) < 864e5 ? s : null; };
+function fatigue(a, z) {
+  if ([a, z].some((x) => reliability(x).level === "recapture")) return { bad: true, tone: "bad", title: "Comparaison impossible", txt: "L'une des deux vidéos est insuffisante. Refais la prise avec le téléphone au même endroit.", rows: [] };
+  const d = (k) => (isNum(a.metrics[k]) && isNum(z.metrics[k]) ? r1(z.metrics[k] - a.metrics[k]) : null), O = [];
+  const D = { torso: d("torsoMedian"), hip: d("hipOscPct"), knee: d("kneeBdcMedian"), arm: d("armMedian"), cad: d("cadenceRpm") };
+  let drill = null;
+  if (isNum(D.torso) && D.torso <= -3) { O.push(`ton buste descend de ${fmt(-D.torso)}°`); drill = "DRILL_CORE"; }
+  if (isNum(D.hip) && D.hip >= 1.5) { O.push("ton bassin bouge plus"); drill = drill || "DRILL_CADENCE"; }
+  if (isNum(D.knee) && Math.abs(D.knee) >= 3) O.push(`ton genou se ${D.knee > 0 ? "plie" : "tend"} plus en bas (${fmtSigned(D.knee)}°)`);
+  const setup = JSON.stringify(a.setup) !== JSON.stringify(z.setup), warn = [];
+  if (setup) warn.push("Un réglage a changé entre les deux vidéos : l'écart ne vient pas seulement de la fatigue.");
+  if (isNum(D.cad) && Math.abs(D.cad) > 5) warn.push(`Cadence différente (${fmtSigned(D.cad, 0)} tr/min) : refais-le à la même cadence pour comparer.`);
+  return { D, drill, warn, tone: O.length ? "warn" : "ok", title: O.length ? "Ta position change avec la fatigue" : "Ta position tient jusqu'au bout", txt: O.length ? "En fin de séance, " + O.join(", ") + ". Ne règle pas le vélo sur cette seule vidéo : " + (drill === "DRILL_CORE" ? "commence par le gainage" : drill ? "commence par la stabilité du bassin" : "refais le test une autre fois") + "." : "Les écarts entre le début et la fin restent dans la marge de mesure." };
+}
+function fatigueCard(z, brief) {
+  const a = pairOf(z);
+  if (!a) return `<section class="card"><h3 class="card-title">${icon("flame", 18)}Fin de séance</h3><p class="small muted">Pas de vidéo de début de séance dans les 24 heures d'avant : rien à comparer. La prochaine fois, filme aussi après l'échauffement.</p></section>`;
+  const f = fatigue(a, z), row = (l, k, u, d) => (isNum(a.metrics[k]) && isNum(z.metrics[k]) ? `<tr><td>${l}</td><td>${fmt(a.metrics[k], d, u)}</td><td>${fmt(z.metrics[k], d, u)}</td><td>${fmtSigned(z.metrics[k] - a.metrics[k], d, u)}</td></tr>` : "");
+  return `<section class="card verdict" style="--vc:var(--${f.tone})"><div class="row between wrap"><span class="badge t-${f.tone}">Position en fatigue</span><span class="xs muted">${fmtDate(z.createdAt)}</span></div><h2>${f.title}</h2><p class="expl">${esc(f.txt)}</p>${(f.warn || []).map((w) => `<div class="row xs mt-s" style="color:var(--warn);align-items:flex-start;gap:8px">${icon("alert", 15)}<span>${esc(w)}</span></div>`).join("")}
+    ${f.bad || brief ? "" : `<div style="overflow-x:auto"><table class="tbl mt-s"><thead><tr><th></th><th>Début</th><th>Fin</th><th>Écart</th></tr></thead><tbody>${row("Buste", "torsoMedian", "°", 1)}${row("Bassin", "hipOscPct", " %", 1)}${row("Genou en bas", "kneeBdcMedian", "°", 1)}${row("Bras", "armMedian", "°", 1)}${row("Hanche en haut", "hipTopMedian", "°", 1)}${row("Cadence", "cadenceRpm", " tr/min", 0)}</tbody></table></div>`}
+    ${f.drill ? `<button class="btn btn-primary mt" data-action="start-drill" data-id="${f.drill}">${icon("play", 15)}Ouvrir la séance conseillée</button>` : ""}</section>`;
+}
+const SHOTS = { normal: ["Simple", "Après 10 min d'échauffement, 15 à 20 s de pédalage régulier."], debut: ["Début de séance", "Sur home trainer, après 10 min d'échauffement. Laisse ensuite le téléphone exactement au même endroit, et roule au moins 40 min."], fin: ["Fin de séance", "Dans les 5 dernières minutes, avant le retour au calme, à la même puissance et à la même cadence qu'au début."] };
+function shotPicker() {
+  const s = openStart();
+  return `<div class="mt"><div class="eyebrow" style="margin-bottom:6px">Moment de la vidéo</div><div class="seg" role="group" aria-label="Moment de la vidéo" style="flex-wrap:wrap">${Object.keys(SHOTS).map((k) => `<button type="button" class="${state.shot === k ? "on" : ""}" style="min-height:40px" aria-pressed="${state.shot === k}" data-action="shot" data-k="${k}">${SHOTS[k][0]}</button>`).join("")}</div><p class="xs muted">${SHOTS[state.shot][1]}${state.shot === "fin" && !s ? " Aucune vidéo de début n'est encore analysée : commence par elle." : ""}</p></div>`;
+}
+function startBanner() {
+  const s = openStart();
+  return s && state.shot !== "fin" ? `<div class="callout t-tech" style="margin-bottom:16px">${icon("flame", 20)}<div style="flex:1"><b>Début de séance filmé.</b> Filme aussi la fin pour voir si ta position tient.<div class="mt-s"><button class="btn btn-sm btn-soft" data-action="shot" data-k="fin">Analyser la fin</button></div></div></div>` : "";
+}
+
+/* ---------- Triathlon ---------- */
+function aeroPick(q, flex) { return !q || !q.dist ? "equilibre" : q.dist === "xl" || flex === 1 ? "confort" : q.dist === "s" && flex === 3 && !Object.keys(q.pains).length ? "aero" : "equilibre"; }
+const aeroOf = (bike) => (bike.q && AERO[bike.q.aero] ? bike.q.aero : aeroPick(bike.q, state.rider.flex));
+function triCard(a) {
+  const bike = activeBike();
+  if (bike.position !== "tt") return "";
+  const k = aeroOf(bike), p = AERO[k], m = a ? a.metrics : {}, sel = aeroPick(bike.q, state.rider.flex);
+  const li = (l, v, t) => `<tr><td>${l}</td><td><b>${isNum(v) ? fmt(v) + "°" : "—"}</b></td><td>${t}</td></tr>`;
+  return `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("bike", 18)}Position triathlon</h3><p class="card-sub">Le bon compromis est celui que tu tiens toute la course, et qui te laisse courir derrière.</p></div></div>
+    <div class="seg" role="group" aria-label="Compromis visé" style="flex-wrap:wrap">${Object.keys(AERO).map((x) => `<button type="button" class="${x === k ? "on" : ""}" style="min-height:40px" aria-pressed="${x === k}" data-action="aero" data-k="${x}">${AERO[x].label}</button>`).join("")}</div>
+    <p class="xs muted">${p.d}${k === sel ? " Conseillé d'après tes réponses." : ` D'après tes réponses, « ${AERO[sel].label} » te conviendrait mieux.`}</p>
+    <table class="tbl"><thead><tr><th></th><th>Toi</th><th>Repère</th></tr></thead><tbody>${li("Buste", m.torsoMedian, `${p.torso[0]} à ${p.torso[1]}°`)}${li("Bras (hanche, épaule, coude)", m.armMedian, "75 à 100°")}${li("Coude", m.elbowMedian, "90 à 110°")}${li("Hanche en haut du coup de pédale", m.hipTopMedian, "à comparer")}</tbody></table>
+    <p class="xs muted mt-s">Plus la hanche reste ouverte, plus il est facile de respirer et de courir ensuite. Il n'y a pas de valeur idéale : compare tes propres vidéos. L'appli ne mesure pas la résistance à l'air.</p></section>`;
+}
+
+/* ---------- Questionnaire ---------- */
+let QZ = null;
+function draftQuiz() {
+  const b = activeBike(), q = b.q || {};
+  QZ = { id: b.id, position: b.position, goal: q.goal || "", dist: q.dist || "", legs: !!q.legs, pains: Object.assign({}, q.pains), flag: !!q.flag, flex: state.rider.flex || 0, saddle: b.auto ? "" : b.saddleHeightMm, height: state.rider.heightCm || "", err: "" };
+}
+function openQuiz() { draftQuiz(); go("bilan"); }
+function viewQuiz() {
+  if (!QZ || QZ.id !== state.activeBikeId) draftQuiz();
+  const opt = (k, v, on, t, d) => `<button type="button" class="ck ${on ? "on" : ""}" data-action="qz" data-k="${k}" data-v="${v}" aria-pressed="${!!on}"><span class="box">${on ? icon("check", 14) : ""}</span><span><b>${t}</b>${d ? `<br><span class="xs muted">${d}</span>` : ""}</span></button>`;
+  const sec = (n, t, b, s) => `<section class="card"><h3 class="card-title">${n}. ${t}</h3>${s ? `<p class="card-sub">${s}</p>` : ""}<div class="mt-s">${b}</div></section>`, sel = Object.keys(QZ.pains);
+  return `<div class="stack-lg" id="quiz">
+  ${sec(1, "Ton vélo", `<div class="cklist">${Object.keys(POSITIONS).map((k) => opt("position", k, QZ.position === k, POSITIONS[k].label)).join("")}</div><div class="fields mt"><label class="field"><span>Hauteur de selle actuelle (axe du pédalier → haut de selle)</span><div class="input-suffix"><input class="input" data-change="qz" data-field="saddle" type="number" inputmode="decimal" step="0.5" value="${esc(QZ.saddle)}"/><em>mm</em></div></label><label class="field"><span>Ta taille (facultatif, pour estimer les millimètres)</span><div class="input-suffix"><input class="input" data-change="qz" data-field="height" type="number" inputmode="decimal" step="0.5" value="${esc(QZ.height)}"/><em>cm</em></div></label></div>`)}
+  ${sec(2, "Ton objectif", `<div class="cklist">${Object.keys(GOALS).map((k) => opt("goal", k, QZ.goal === k, ...GOALS[k])).join("")}</div>${QZ.position === "tt" ? `<p class="small mt"><b>Ta distance principale</b></p><div class="cklist">${Object.keys(DIST).map((k) => opt("dist", k, QZ.dist === k, DIST[k])).join("")}</div><p class="small mt"><b>La course derrière</b></p>${opt("legs", 1, QZ.legs, "J'ai souvent les jambes lourdes en course après le vélo")}` : ""}`)}
+  ${sec(3, "Ta souplesse", `<div class="cklist">${Object.keys(FLEX).map((k) => opt("flex", k, QZ.flex === +k, FLEX[k][0], FLEX[k][1])).join("")}</div>`, "Debout, jambes tendues, penche-toi doucement vers l'avant, sans forcer.")}
+  ${sec(4, "Tes gênes sur le vélo", `<div class="chips">${Object.keys(PAINS).map((z) => `<button type="button" class="chip ${QZ.pains[z] ? "placed active" : ""}" data-action="qz" data-k="pain" data-v="${z}" aria-pressed="${!!QZ.pains[z]}">${PAINS[z][0]}</button>`).join("")}</div>${sel.map((z) => `<div class="row wrap between mt-s"><span class="small"><b>${PAINS[z][0]}</b></span><div class="seg" role="group" aria-label="Intensité, ${PAINS[z][0]}">${["Légère", "Gênante", "Forte"].map((l, i) => `<button type="button" class="${QZ.pains[z] === i + 1 ? "on" : ""}" style="min-height:40px" data-action="qz" data-k="sev" data-z="${z}" data-v="${i + 1}" aria-pressed="${QZ.pains[z] === i + 1}">${l}</button>`).join("")}</div></div>`).join("")}<div class="mt">${opt("flag", 1, QZ.flag, "J'ai une douleur forte, qui dure, ou qui suit une chute ou une opération")}</div>${QZ.flag || sel.some((z) => QZ.pains[z] === 3) ? `<div class="callout t-bad mt-s">${icon("alert", 18)}<div>Vois d'abord un professionnel de santé. Tu peux te mesurer, mais l'appli ne proposera pas de réglage.</div></div>` : ""}`, `Facultatif. Touche ce qui te gêne, ou rien si tout va bien. ${USER ? "Enregistré dans ton compte, visible par toi seul dans les applis." : "Gardé sur cet appareil."}`)}
+  ${QZ.err ? `<div class="callout t-warn" role="alert">${icon("alert", 18)}<div>${QZ.err}</div></div>` : ""}
+  <div class="row wrap"><button class="btn btn-primary btn-lg" data-action="qz-save">${icon("check", 17)}Enregistrer</button><button class="btn btn-ghost btn-lg" data-action="tab" data-tab="accueil">Annuler</button></div>
+  <p class="disclaimer">AS Fit donne des conseils de confort et de performance. Ce n'est pas un avis médical et l'appli ne soigne pas une douleur.</p></div>`;
+}
+function saveQuiz() {
+  const b = activeBike(), s = Number(String(QZ.saddle).replace(",", ".")), h = String(QZ.height).trim() === "" ? null : Number(String(QZ.height).replace(",", "."));
+  QZ.err = !(s >= 300 && s <= 1200) ? "Indique ta hauteur de selle, entre 300 et 1200 mm." : h !== null && !(h >= 100 && h <= 230) ? "Ta taille doit être entre 100 et 230 cm." : !QZ.goal ? "Choisis ton objectif." : !QZ.flex ? "Choisis ta souplesse." : QZ.position === "tt" && !QZ.dist ? "Choisis ta distance principale." : "";
+  if (QZ.err) { render(); return; }
+  const ns = Math.round(s * 10) / 10;
+  if (ns !== b.saddleHeightMm) {
+    const t = runningTrial(b.id);
+    if (t) { QZ.err = "Un essai est en cours : termine-le avant de changer la hauteur de selle."; render(); return; }
+    if (!b.auto) logAdjustment(b, "saddleHeightMm", b.saddleHeightMm, ns, "Modification manuelle");
+    b.saddleHeightMm = ns;
+  }
+  if (b.position !== QZ.position) b.position = QZ.position;
+  b.q = { at: Date.now(), goal: QZ.goal, dist: QZ.position === "tt" ? QZ.dist : "", legs: QZ.position === "tt" && QZ.legs, pains: Object.assign({}, QZ.pains), flag: QZ.flag, aero: "" };
+  b.at = Date.now(); b.auto = false; state.rider.flex = QZ.flex; state.rider.heightCm = h === null ? null : Math.round(h * 10) / 10;
+  QZ = null; persist(); go("accueil"); toast("Réponses enregistrées.", "ok");
+}
+function quizCard() {
+  const b = activeBike(), q = b.q;
+  if (!q) return `<section class="card" style="margin-bottom:16px"><h3 class="card-title">${icon("report", 18)}Ton questionnaire de départ</h3><p class="small muted">2 minutes : ton vélo, ton objectif, ta souplesse et tes gênes. Les conseils en tiennent compte.</p><button class="btn btn-primary mt-s" data-action="quiz">Répondre</button></section>`;
+  const z = Object.keys(q.pains);
+  return `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("report", 18)}Tes réponses</h3><p class="card-sub">${GOALS[q.goal][0]} · ${FLEX[state.rider.flex] ? FLEX[state.rider.flex][1].toLowerCase() : "souplesse non indiquée"}${q.dist ? " · " + DIST[q.dist] : ""}</p></div><button class="btn btn-sm btn-ghost" data-action="quiz">Modifier</button></div>${z.length ? `<ul class="obs">${z.map((k) => `<li><span class="dot d-warn" style="margin-top:6px"></span><span><b>${PAINS[k][0]}, ${["", "légère", "gênante", "forte"][q.pains[k]]}.</b> Piste à regarder : ${PAINS[k][1].replace(/^./, (c) => c.toLowerCase())}</span></li>`).join("")}</ul>` : `<p class="small muted">Aucune gêne signalée.</p>`}</section>`;
+}
+
+/* ---------- Fenêtres et actions ---------- */
+function askRide(title, txt, o) {
+  return new Promise((resolve) => {
+    const host = $("#modal-host"), v = { cf: 0, run: 0, pn: false };
+    host.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p class="small muted">${esc(txt)}</p>
+      ${o.ride ? `<div class="fields"><label class="field"><span>Jour</span><input class="input" type="date" id="rd-day" max="${o.day}" min="${o.min}" value="${o.day}"/></label><label class="field"><span>Durée (min)</span><input class="input" type="number" inputmode="numeric" id="rd-min" min="1" max="900"/></label></div>` : ""}
+      <p class="small mt" style="margin-bottom:6px"><b>${o.ride ? "Confort" : "Ton confort aujourd'hui"}</b> <span class="muted">1 très mauvais, 5 très bon</span></p>${cfBtns('data-r="cf"', 0)}
+      ${o.ride && o.tt ? `<p class="small mt" style="margin-bottom:6px"><b>Jambes en course ensuite</b> <span class="muted">facultatif</span></p>${cfBtns('data-r="run"', 0).replace("Confort de", "Jambes de")}` : ""}
+      ${o.ride ? `<label class="row mt" style="min-height:44px"><input type="checkbox" id="rd-pn" style="width:22px;height:22px"/><span class="small">Une gêne nouvelle, ou plus forte qu'avant</span></label>` : ""}
+      <p class="xs" id="rd-err" role="alert" style="color:var(--bad)"></p>
+      <div class="row mt" style="justify-content:flex-end"><button class="btn btn-ghost" data-r="no">Annuler</button><button class="btn btn-primary" data-r="ok">${o.ok}</button></div></div></div>`;
+    const done = (x) => { host.innerHTML = ""; host.onclick = null; document.removeEventListener("keydown", key, true); resolve(x); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
+    document.addEventListener("keydown", key, true);
+    host.onclick = (e) => {
+      const b = e.target.closest("[data-r]"); if (!b) return;
+      const r = b.dataset.r;
+      if (r === "no") return done(null);
+      if (r !== "ok") { v[r] = Number(b.dataset.v); b.parentNode.querySelectorAll("button").forEach((x) => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); return; }
+      if (!v.cf) { $("#rd-err").textContent = "Choisis une note de confort."; return; }
+      if (o.ride) { v.day = $("#rd-day").value; v.min = Math.round(Number($("#rd-min").value) || 0); v.pn = $("#rd-pn").checked; if (!/^\d{4}-\d\d-\d\d$/.test(v.day) || v.day > o.day || v.day < o.min) { $("#rd-err").textContent = "Choisis un jour depuis le début de l'essai."; return; } if (v.min < 1 || v.min > 900) { $("#rd-err").textContent = "Indique la durée en minutes."; return; } }
+      done(v);
+    };
+    setTimeout(() => { const b = host.querySelector(o.ride ? "#rd-min" : ".cf"); if (b) b.focus(); }, 30);
+  });
+}
+const dayOf = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+async function suiviAct(action, el) {
+  const t = el.dataset.t ? state.trials.find((x) => x.id === el.dataset.t) : runningTrial();
+  const note = (id, o) => { const r = trialRides(t).find((x) => x.id === id) || {}; let e = t.log.find((x) => x.id === id); if (!e) { e = { id, day: r.day, min: r.min || 0, cf: r.cf || 0, pn: !!r.pn, run: r.run || 0 }; t.log.push(e); } Object.assign(e, o(e)); t.at = Date.now(); persist(); render(); };
+  switch (action) {
+    case "quiz": openQuiz(); break;
+    case "qz": {
+      if (!QZ) return;
+      const { k, v, z } = el.dataset;
+      if (k === "pain") { if (QZ.pains[v]) delete QZ.pains[v]; else QZ.pains[v] = 1; }
+      else if (k === "sev") QZ.pains[z] = Number(v);
+      else if (k === "flag" || k === "legs") QZ[k] = !QZ[k];
+      else QZ[k] = k === "flex" ? Number(v) : v;
+      QZ.err = ""; render();
+      const f = document.querySelector(`#quiz [data-k="${k}"][data-v="${v}"]${z ? `[data-z="${z}"]` : ""}`); if (f) f.focus({ preventScroll: true });
+      break;
+    }
+    case "qz-save": if (QZ) saveQuiz(); break;
+    case "shot": state.shot = SHOTS[el.dataset.k] ? el.dataset.k : "normal"; if (state.activeTab === "mesure") render(); else go("mesure"); break;
+    case "aero": { const b = activeBike(); if (!b.q) { openQuiz(); return; } b.q.aero = AERO[el.dataset.k] ? el.dataset.k : ""; b.at = Date.now(); persist(); render(); break; }
+    case "apply-adjustment": {
+      const bike = activeBike(), a = adviceAnalysis(bike), c = advise(a, bike).list[0];
+      if (!c || runningTrial(bike.id)) return;
+      const r = await askRide(ACTION[c.field](c.delta, bike.position === "tt"), "Avant de changer quoi que ce soit, note ton confort actuel : il servira de repère.", { ok: "Lancer l'essai" });
+      if (r) startTrial(c, a, r.cf);
+      break;
+    }
+    case "ride-add": {
+      if (!t) return;
+      const r = await askRide("J'ai roulé", "Avec le réglage de l'essai.", { ride: true, tt: activeBike().position === "tt", day: dayOf(new Date()), min: dayOf(new Date(t.start)), ok: "Ajouter" });
+      if (r) { t.log.push({ id: uid("lg"), own: true, day: r.day, min: r.min, cf: r.cf, pn: r.pn, run: r.run }); t.at = Date.now(); persist(); render(); }
+      break;
+    }
+    case "ride-cf": if (t) note(el.dataset.id, () => ({ cf: Number(el.dataset.v) })); break;
+    case "ride-run": if (t) note(el.dataset.id, () => ({ run: Number(el.dataset.v) })); break;
+    case "ride-pn": if (t) note(el.dataset.id, (e) => ({ pn: !e.pn })); break;
+    case "ride-out": if (t) { const id = el.dataset.id; if (t.log.some((e) => e.id === id && e.own)) t.log = t.log.filter((e) => e.id !== id); if (!t.ex.includes(id)) t.ex.push(id); t.at = Date.now(); persist(); render(); } break;
+    case "trial-keep": if (t) { endTrial(t, "keep"); toast("Réglage gardé.", "ok"); } break;
+    case "trial-revert":
+      if (t && await confirmDialog(t.from != null ? `Remets le réglage à ${fmtMm(t.from)} sur ton vélo. L'essai sera noté comme annulé.` : `Remets le réglage comme avant sur ton vélo (${mmTxt(t.delta)} dans l'autre sens). L'essai sera noté comme annulé.`, { title: "Revenir en arrière ?", ok: "Revenir" })) { endTrial(t, "revert"); toast("Retour en arrière noté.", "ok"); }
+      break;
+  }
+}
+
+/* ==========================================================================
    9. RENDU — CHROME (navigation)
    ========================================================================== */
 function renderChrome() {
-  const tab = TABS.find((t) => t.id === state.activeTab) || TABS[0];
+  const tab = state.activeTab === "bilan" ? { id: "bilan", title: "Ton questionnaire" } : TABS.find((t) => t.id === state.activeTab) || TABS[0];
   const bike = activeBike();
   const t = state.drillTimer;
   $("#topbar").innerHTML = `
@@ -1282,6 +1709,8 @@ function renderChrome() {
    ========================================================================== */
 function pendingBanner() {
   const p = state.pendingAdjustment;
+  const tr = runningTrial();
+  if (tr) return state.activeTab === "mesure" ? `<div class="callout t-tech" style="margin-bottom:16px">${icon("wrench", 20)}<div style="flex:1"><b>Essai en cours : ${esc(actionTxt(tr).toLowerCase())}.</b> Filme avec ce réglage, téléphone au même endroit que la dernière fois.</div></div>` : trialCard();
   if (!p || p.bikeId !== state.activeBikeId) return "";
   return `<div class="callout t-warn" style="margin-bottom:16px">${icon("wrench", 20)}<div style="flex:1">
     <b>Réglage appliqué : selle ${fmtSigned(p.deltaMm, 0, " mm")}</b> (maintenant ${fmtMm(activeBike().saddleHeightMm)}).<br>
@@ -1304,10 +1733,13 @@ function kpiTiles(a, bike) {
   const pelvisSub = isNum(m.hipOscPct)
     ? `${hipMm}Max ${fmt(T.maxHipOscPct)} % · cycles ${fmt(m.cycleCvPct)} % · ${fmt(m.cadenceRpm, 0)} rpm`
     : isNum(m.cadenceRpm) ? "Cadence estimée · oscillation : détection auto" : "Nécessite la détection automatique";
+  const extra = (isNum(m.armMedian) ? tile("arm", "Ouverture du bras", val(m.armMedian, "°"), `Repère ${T.arm[0]}–${T.arm[1]}°`, m.armMedian >= T.arm[0] - 5 && m.armMedian <= T.arm[1] + 5 ? "ok" : "warn", gauge(m.armMedian, T.arm, 50, 130)) : "")
+    + (isNum(m.hipTopMedian) ? tile("hiptop", "Hanche en haut", val(m.hipTopMedian, "°"), "Repère avant / après", "ok") : "");
   return `<div class="kpis">
     ${tile("knee_bdc", "Genou au PMB", val(m.kneeBdcMedian, "°"), `Cible ${T.knee[0]}–${T.knee[1]}°${isNum(m.kneeBdcStd) ? " · ±" + fmt(m.kneeBdcStd) + "°" : ""}`, kneeTone, gauge(m.kneeBdcMedian, T.knee, 15, 60))}
     ${tile("ankle_bdc", "Cheville au PMB", val(m.ankleBdcMedian, "°"), "Repère avant / après", isNum(m.ankleBdcMedian) ? "ok" : "na")}
     ${tile("torso", "Buste", val(m.torsoMedian, "°"), isNum(m.torsoDriftDeg) ? `Dérive ${fmtSigned(m.torsoDriftDeg)}° · typique ${T.torso[0]}–${T.torso[1]}°` : `Typique ${T.torso[0]}–${T.torso[1]}°`, torsoTone, gauge(m.torsoMedian, T.torso, 0, 70))}
+    ${extra}
     ${tile("pelvis", "Bassin & régularité", pelvisVal, pelvisSub, pelvisTone)}
   </div>`;
 }
@@ -1315,16 +1747,13 @@ function kpiTiles(a, bike) {
 function verdictCard(a, compact) {
   const bike = bikeById(a.bikeId) || activeBike();
   const v = evaluate(a.metrics, bike, reliability(a));
+  const hint = v.key === "CONFORME" && a.source !== "demo" && !runningTrial(bike.id) && adviceAnalysis(bike) === a ? advise(a, bike) : null;
+  if (hint && hint.list.length) Object.assign(v, { headline: "Genou bien placé, un réglage à essayer", explanation: "La hauteur de selle est cohérente. Il reste un point à améliorer, d'après tes angles et tes réponses : vois « Ton prochain réglage »." });
   const st = STATUS[v.key];
   const sc = scoreAnalysis(a.metrics, bike);
   let action = "";
   if (v.actionType === "saddle" && a.source === "demo") {
     action = `<span class="small muted">Exemple : le conseil serait de ${esc(v.actionLabel.toLowerCase())}. Tes réglages ne changent pas.</span>`;
-  } else if (v.actionType === "saddle" && isNum(a.saddleHeightMm) && a.saddleHeightMm !== bike.saddleHeightMm) {
-    action = `<span class="small muted">Selle passée de ${fmtMm(a.saddleHeightMm)} à ${fmtMm(bike.saddleHeightMm)} depuis cette mesure : refilme 15 s avant de la régler à nouveau.</span>`;
-  } else if (v.actionType === "saddle") {
-    const to = bike.saddleHeightMm + v.deltaMm;
-    action = `<button class="btn btn-primary" data-action="apply-adjustment">${icon("wrench", 17)}${esc(v.actionLabel)} <span style="opacity:.75;font-weight:600">· ${fmtMm(bike.saddleHeightMm)} → ${fmtMm(to)}</span></button>`;
   } else if (v.actionType === "drill") {
     action = `<button class="btn btn-primary" data-action="start-drill" data-id="${v.drillId}">${icon("play", 15)}${esc(v.actionLabel)}</button>`;
   } else if (v.actionType === "measure") {
@@ -1346,36 +1775,39 @@ function verdictCard(a, compact) {
 
 function viewAccueil() {
   const bike = activeBike();
-  const a = currentAnalysis();
   const list = bikeAnalyses();
+  const a = list.find((x) => x.phase !== "fin") || null, lastFin = list[0] && list[0].phase === "fin" ? list[0] : null;
   const hello = state.rider.firstName ? `Bonjour ${esc(state.rider.firstName)}` : "Bienvenue";
-  let html = AS.login() + ASTRO.top() + pendingBanner();
+  let html = AS.login() + ASTRO.top() + pendingBanner() + startBanner() + (a && !bike.q ? quizCard() : "");
 
   if (!a) {
     html += `<section class="card" style="padding:24px">
       <div class="eyebrow">${hello}</div>
       <h2 style="margin:6px 0 4px;font-size:24px;font-weight:850;letter-spacing:-.02em">Ton étude posturale sur home trainer</h2>
-      <p class="muted" style="max-width:640px">Filme-toi 15 secondes de profil : l'appli mesure tes angles, propose un réglage de selle ou une séance technique, puis vérifie l'effet à la mesure suivante.</p>
+      <p class="muted" style="max-width:640px">Filme-toi 15 secondes de profil : l'appli mesure tes angles, te propose un réglage à la fois, et vérifie avec tes sorties s'il t'aide vraiment.</p>
       <div class="steps mt">
-        <div class="step"><div><b>Renseigne ton vélo</b><br><span class="muted">Hauteur de selle actuelle et type de position.</span></div></div>
+        <div class="step"><div><b>Réponds au questionnaire</b><br><span class="muted">Ton vélo, ton objectif, ta souplesse, tes gênes.</span></div></div>
         <div class="step"><div><b>Filme 15 s de profil</b><br><span class="muted">Téléphone fixe, à hauteur du pédalier.</span></div></div>
-        <div class="step"><div><b>Analyse & ajuste</b><br><span class="muted">Détection automatique ou pointage manuel.</span></div></div>
+        <div class="step"><div><b>Essaie un seul réglage</b><br><span class="muted">Trois sorties, puis tu gardes ou tu reviens en arrière.</span></div></div>
       </div>
       <div class="row wrap mt">
-        <button class="btn btn-primary btn-lg" data-action="tab" data-tab="mesure">${icon("camera", 19)}Commencer une mesure</button>
-        <button class="btn btn-lg" data-action="tab" data-tab="profil">${icon("bike", 19)}Configurer mon vélo</button>
+        ${bike.q ? `<button class="btn btn-primary btn-lg" data-action="tab" data-tab="mesure">${icon("camera", 19)}Commencer une mesure</button><button class="btn btn-lg" data-action="quiz">${icon("report", 19)}Revoir mes réponses</button>`
+          : `<button class="btn btn-primary btn-lg" data-action="quiz">${icon("report", 19)}Commencer</button><button class="btn btn-lg" data-action="tab" data-tab="mesure">${icon("camera", 19)}Mesurer tout de suite</button>`}
         <button class="btn btn-ghost btn-lg" data-action="load-scenario" data-id="saddle_too_high">Voir un exemple</button>
       </div>
     </section>` + AS.strap() + AS.bossCard() + '<div style="margin-top:14px">' + ASTRO.line() + '</div>';
     return html;
   }
 
-  const chron = list.slice().reverse().slice(-12);
+  const chron = list.filter((x) => x.phase !== "fin").reverse().slice(-12);
   const lastAdj = state.adjustments.find((x) => x.bikeId === bike.id);
   const v = evaluate(a.metrics, bike, reliability(a));
   html += `<div class="grid g-main">
     <div class="stack-lg">
+      ${lastFin ? fatigueCard(lastFin, true) : ""}
       ${verdictCard(a, true)}
+      ${nextCard(adviceAnalysis(bike))}
+      ${triCard(a)}
       ${kpiTiles(a, bike)}
       <section class="card">
         <div class="card-head"><div><h3 class="card-title">${icon("activity", 18)}Évolution du genou au PMB</h3><p class="card-sub">${chron.length} mesure${chron.length > 1 ? "s" : ""} · ${esc(bike.name)}</p></div></div>
@@ -1389,10 +1821,12 @@ function viewAccueil() {
           <tr><td class="muted">Hauteur de selle</td><td><b>${fmtMm(bike.saddleHeightMm)}</b></td></tr>
           <tr><td class="muted">Recul de selle</td><td>${fmtMm(bike.saddleSetbackMm)}</td></tr>
           <tr><td class="muted">Reach</td><td>${fmtMm(bike.reachMm)}</td></tr>
+          ${isNum(bike.dropMm) ? `<tr><td class="muted">Dénivelé selle → avant</td><td>${fmtMm(bike.dropMm)}</td></tr>` : ""}
           <tr><td class="muted">Position</td><td>${esc(POSITIONS[bike.position].label)}</td></tr>
         </tbody></table>
-        ${lastAdj ? `<p class="xs muted mt-s">Dernier changement : ${esc(lastAdj.label.toLowerCase())} ${fmtMm(lastAdj.from)} → ${fmtMm(lastAdj.to)}, ${fmtDate(lastAdj.date)}.</p>` : ""}
+        ${lastAdj ? `<p class="xs muted mt-s">Dernier changement : ${esc(lastAdj.label.toLowerCase())} ${isNum(lastAdj.to) ? fmtMm(lastAdj.from) + " → " + fmtMm(lastAdj.to) : fmtSigned(lastAdj.delta, 0, " mm")}, ${fmtDate(lastAdj.date)}.</p>` : ""}
       </section>
+      ${bike.q ? quizCard() : ""}
       <section class="card">
         <div class="card-head"><h3 class="card-title">${icon("timer", 18)}Séance conseillée</h3></div>
         ${(() => { const d = DRILLS[v.drillId] || currentDrill(); return `<p style="font-weight:720;margin:0">${esc(d.title)}</p><p class="small muted">${esc(d.goal)} · ${Math.round(d.blocks.reduce((s, b) => s + b.durationSec, 0) / 60)} min</p><button class="btn btn-soft btn-block mt-s" data-action="start-drill" data-id="${d.id}">${icon("play", 15)}Ouvrir la séance</button>`; })()}
@@ -1420,7 +1854,7 @@ function checklistHtml() {
 
 function viewMesure() {
   const isProfile = state.viewMode === "profile";
-  return pendingBanner() + `<section class="card">
+  return pendingBanner() + (isProfile ? startBanner() : "") + `<section class="card">
     <div class="card-head">
       <div><h3 class="card-title">${icon("target", 18)}Préparer la prise</h3><p class="card-sub">Une bonne vidéo fait une bonne mesure.</p></div>
       <div class="seg" role="group" aria-label="Type de vue">
@@ -1437,7 +1871,7 @@ function viewMesure() {
         "Une asymétrie nette (genou qui part vers le cadre, hanche qui plonge) mérite l'avis d'un professionnel.",
         "La vue de face est un contrôle visuel : la mesure chiffrée se fait de profil."
       ]).map((t) => `<li>${icon("check", 16)}<span>${t}</span></li>`).join("")}</ul>`}
-    </div>
+    </div>${isProfile ? shotPicker() : ""}
   </section>`;
 }
 function viewMesureAfter() {
@@ -1456,6 +1890,8 @@ function compareTable(base, cur, bike) {
     ["Flexion genou PMB", "kneeBdcMedian", "°", 1, "knee"],
     ["Cheville PMB", "ankleBdcMedian", "°", 1, null],
     ["Buste", "torsoMedian", "°", 1, null],
+    ["Ouverture du bras", "armMedian", "°", 1, null],
+    ["Hanche en haut", "hipTopMedian", "°", 1, null],
     ["Oscillation bassin", "hipOscPct", " %", 1, "lower"],
     ["Variabilité cycles", "cycleCvPct", " %", 1, "lower"],
     ["Cadence", "cadenceRpm", " rpm", 0, null]
@@ -1478,7 +1914,7 @@ function compareTable(base, cur, bike) {
   } else if (isNum(bk) && isNum(ck)) {
     const inR = (k) => k >= T.knee[0] && k <= T.knee[1];
     if (!inR(bk) && inR(ck)) verdict = `<div class="callout t-ok mt">${icon("checkCircle", 18)}<div><b>Réglage validé.</b> Le genou est maintenant dans la plage cible.</div></div>`;
-    else if (inR(bk) && !inR(ck)) verdict = `<div class="callout t-warn mt">${icon("alert", 18)}<div><b>À revoir.</b> Le genou est sorti de la plage cible : envisage de revenir au réglage précédent (Profil → Historique).</div></div>`;
+    else if (inR(bk) && !inR(ck)) verdict = `<div class="callout t-warn mt">${icon("alert", 18)}<div><b>À revoir.</b> Le genou est sorti de la plage cible : envisage de revenir au réglage précédent.</div></div>`;
     else if (!inR(ck) && Math.abs(ck - mid) < Math.abs(bk - mid) - 0.5) verdict = `<div class="callout t-tech mt">${icon("info", 18)}<div><b>Dans le bon sens.</b> Le genou se rapproche de la plage cible : un pas supplémentaire peut suffire.</div></div>`;
     else if (Math.abs(ck - bk) < 1) verdict = `<p class="xs muted mt-s">Écart inférieur à 1° : c'est dans la marge de mesure.</p>`;
   }
@@ -1503,6 +1939,7 @@ function reliabilityCard(a) {
     <div class="card-head"><div><h3 class="card-title">${icon("target", 18)}Fiabilité du signal & détection des cycles</h3><p class="card-sub">${auto ? "Détection automatique" : a.source === "demo" ? "Démonstration" : "Pointage manuel"}${q.side ? " · côté " + esc(q.side) : ""}</p></div><span class="badge t-${r.tone}">${r.label}</span></div>
     <div class="rel-grid">${tiles}</div>
     ${r.reasons.length ? `<ul class="obs">${r.reasons.map((x) => `<li><span class="dot ${x.l === "recapture" ? "" : "d-warn"}" style="margin-top:6px;${x.l === "recapture" ? "background:var(--bad)" : ""}"></span><span>${esc(x.why)}</span></li>`).join("")}</ul>` : `<p class="small muted mt-s">Signal propre : les résultats peuvent servir de base à un réglage.</p>`}
+    ${auto && a.source !== "demo" ? `<p class="xs muted mt-s">La détection automatique peut se tromper de plusieurs degrés. L'écart entre deux vidéos filmées de la même façon est plus sûr que le chiffre seul.</p>` : ""}
     ${lengths}
   </section>`;
 }
@@ -1515,25 +1952,25 @@ function viewResultats() {
   const bike = bikeById(a.bikeId) || activeBike();
   const list = bikeAnalyses(bike.id);
   const base = baselineAnalysis();
-  const isBase = base && base.id === a.id;
+  const isBase = base && base.id === a.id, isFin = a.phase === "fin", newest = adviceAnalysis(bike);
   let html = `<div class="row wrap between" style="margin-bottom:14px">
     <select class="select" style="max-width:420px" data-change="select-analysis" aria-label="Analyse affichée">
       ${list.map((x) => `<option value="${x.id}" ${x.id === a.id ? "selected" : ""}>${esc(fmtDate(x.createdAt))} — ${esc(x.label)}</option>`).join("")}
     </select>
     <div class="row wrap">
-      ${a.source === "demo" ? "" : isBase ? `<span class="badge t-neutral">${icon("target", 13)}Référence</span>` : `<button class="btn btn-sm" data-action="set-baseline" data-id="${a.id}">${icon("target", 15)}Définir comme référence</button>`}
+      ${a.source === "demo" || isFin ? "" : isBase ? `<span class="badge t-neutral">${icon("target", 13)}Référence</span>` : `<button class="btn btn-sm" data-action="set-baseline" data-id="${a.id}">${icon("target", 15)}Définir comme référence</button>`}
     </div>
   </div>`;
-  html += `<div class="stack-lg">${verdictCard(a, false)}${reliabilityCard(a)}${kpiTiles(a, bike)}`;
+  html += `<div class="stack-lg">${isFin ? fatigueCard(a) : verdictCard(a, false) + (newest && newest.id === a.id ? nextCard(a) : "")}${reliabilityCard(a)}${kpiTiles(a, bike)}`;
   if (a.kneeSeries && a.kneeSeries.filter(isNum).length > 1) {
     html += `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("activity", 18)}Genou à chaque PMB</h3><p class="card-sub">${a.kneeSeries.length} tours mesurés · méthode ${a.method === "auto" ? "détection automatique" : a.method === "manual" ? "pointage manuel" : "démonstration"}</p></div></div>
       ${lineChart(a.kneeSeries, { band: targetsFor(bike).knee, labels: a.kneeSeries.map((_, i) => "#" + (i + 1)) })}
       <p class="xs dim mt-s">Bande verte : plage cible. Des points très dispersés traduisent un placement imprécis ou une position instable.</p></section>`;
   }
-  if (base && !isBase) {
+  if (base && !isBase && !isFin) {
     html += `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("target", 18)}Avant / après</h3><p class="card-sub">Référence : ${esc(base.label)} · ${fmtDate(base.createdAt)}</p></div></div>${compareTable(base, a, bike)}</section>`;
   }
-  html += `</div><p class="disclaimer">Repères indicatifs inspirés des plages couramment utilisées en étude posturale ; ils ne remplacent pas un bike fit réalisé par un professionnel. En cas de douleur persistante (genou, dos, nuque, mains), consulte un professionnel de santé ou un posturologue du cyclisme.</p>`;
+  html += pastTrials() + `</div><p class="disclaimer">Repères indicatifs inspirés des plages couramment utilisées en étude posturale ; ils ne remplacent pas un bike fit réalisé par un professionnel. En cas de douleur persistante (genou, dos, nuque, mains), consulte un professionnel de santé ou un posturologue du cyclisme.</p>`;
   return html;
 }
 
@@ -1610,7 +2047,7 @@ function viewProfil() {
       </div>`).join("")}</div>
     </section>
   </div>
-
+  <div style="margin-top:16px">${quizCard()}</div>
   <section class="card" style="margin-top:16px">
     <div class="card-head"><div><h3 class="card-title">${icon("wrench", 18)}Réglages · ${esc(bike.name)}</h3><p class="card-sub">Chaque modification est tracée dans l'historique.</p></div></div>
     <div class="fields">
@@ -1619,6 +2056,7 @@ function viewProfil() {
       ${field("Hauteur de selle (axe pédalier → haut de selle)", `data-change="bike" data-field="saddleHeightMm" type="number" inputmode="decimal" step="0.5"`, bike.saddleHeightMm, "mm")}
       ${field("Recul de selle", `data-change="bike" data-field="saddleSetbackMm" type="number" inputmode="decimal" step="0.5"`, bike.saddleSetbackMm, "mm")}
       ${field("Reach (bec de selle → cintre)", `data-change="bike" data-field="reachMm" type="number" inputmode="decimal" step="0.5"`, bike.reachMm, "mm")}
+      ${field("Dénivelé selle → cintre ou appuis (facultatif)", `data-change="bike" data-field="dropMm" type="number" inputmode="decimal" step="0.5"`, bike.dropMm, "mm")}
       ${field("Diamètre de roue avant, pneu compris (calibration)", `data-change="bike" data-field="wheelDiameterMm" type="number" inputmode="decimal" step="1"`, bike.wheelDiameterMm, "mm")}
       ${field("Notes (cales, selle, manivelles…)", `data-change="bike" data-field="notes" maxlength="400"`, bike.notes)}
     </div>
@@ -1628,9 +2066,9 @@ function viewProfil() {
     <section class="card">
       <div class="card-head"><h3 class="card-title">${icon("reset", 18)}Historique des réglages</h3></div>
       ${adjs.length ? `<div class="list">${adjs.map((x, i) => `<div class="li"><div style="min-width:0">
-        <div class="t">${esc(x.label)} : ${fmtMm(x.from)} → ${fmtMm(x.to)} <span class="muted" style="font-weight:600">(${fmtSigned(x.to - x.from, 0, " mm")})</span></div>
+        <div class="t">${esc(x.label)} : ${isNum(x.from) && isNum(x.to) ? `${fmtMm(x.from)} → ${fmtMm(x.to)} <span class="muted" style="font-weight:600">(${fmtSigned(x.to - x.from, 0, " mm")})</span>` : fmtSigned(x.delta, 0, " mm")}</div>
         <div class="s">${fmtDate(x.date)} · ${esc(x.reason || "")}</div></div>
-        ${i === 0 ? `<button class="btn btn-sm btn-ghost" data-action="undo-adjustment" data-id="${x.id}">Annuler</button>` : ""}</div>`).join("")}</div>`
+        ${i === 0 && !state.trials.some((t) => t.adj === x.id && t.status !== "run") && x.reason !== "Retour en arrière" ? `<button class="btn btn-sm btn-ghost" data-action="undo-adjustment" data-id="${x.id}">Annuler</button>` : ""}</div>`).join("")}</div>`
         : `<p class="small muted">Aucun réglage modifié pour ce vélo.</p>`}
     </section>
     <section class="card">
@@ -1672,12 +2110,12 @@ function viewProfil() {
 
 /* ---------- Rapport imprimable ---------- */
 function buildReport() {
-  const a = currentAnalysis();
+  const cur = currentAnalysis(), a = cur && cur.phase === "fin" ? bikeAnalyses().find((x) => x.phase !== "fin") : cur;
   if (!a) return "";
   const bike = bikeById(a.bikeId) || activeBike();
   const v = evaluate(a.metrics, bike, reliability(a)), T = targetsFor(bike), m = a.metrics, st = STATUS[v.key];
   const base = baselineAnalysis();
-  const chron = bikeAnalyses(bike.id).slice().reverse().slice(-12);
+  const chron = bikeAnalyses(bike.id).filter((x) => x.phase !== "fin").reverse().slice(-12), q = bike.q, prop = advise(a, bike).list[0], tests = state.trials.filter((t) => t.bikeId === bike.id).slice(0, 8);
   const row = (label, val, target, ok) => `<tr><td>${label}</td><td><b>${val}</b></td><td>${target}</td><td class="${ok == null ? "" : ok ? "ok" : "warn"}">${ok == null ? "—" : ok ? "Dans la cible" : "Hors cible"}</td></tr>`;
   const inR = (x, r) => (isNum(x) ? x >= r[0] && x <= r[1] : null);
   const adjs = state.adjustments.filter((x) => x.bikeId === bike.id).slice(0, 8);
@@ -1690,15 +2128,18 @@ function buildReport() {
       <tr><th>Entrejambe</th><td>${isNum(state.rider.inseamCm) ? fmt(state.rider.inseamCm, 1, " cm") : "—"}</td><th>Hauteur de selle</th><td>${fmtMm(bike.saddleHeightMm)}</td></tr>
       <tr><th>Repère LeMond</th><td>${fmtMm(lemond(state.rider.inseamCm))}</td><th>Recul / reach</th><td>${fmtMm(bike.saddleSetbackMm)} / ${fmtMm(bike.reachMm)}</td></tr>
     </tbody></table></section>
+    ${q ? `<section><h2>Questionnaire</h2><table><tbody><tr><th>Objectif</th><td>${GOALS[q.goal][0]}${q.dist ? " · " + DIST[q.dist] : ""}</td><th>Souplesse</th><td>${FLEX[state.rider.flex] ? FLEX[state.rider.flex][1] : "—"}</td></tr><tr><th>Gênes signalées</th><td colspan="3">${Object.keys(q.pains).map((z) => PAINS[z][0] + " (" + ["", "légère", "gênante", "forte"][q.pains[z]] + ")").join(", ") || "Aucune"}</td></tr></tbody></table></section>` : ""}
     <section><h2>Synthèse</h2><div class="verdict-box"><span class="pill">${st.label}</span> <b style="font-size:12pt">${esc(v.headline)}</b><p>${esc(v.explanation)}</p>
       ${v.observations.map((o) => `<p style="font-size:9.5pt">• ${esc(o.text)}</p>`).join("")}
-      ${v.actionLabel && v.actionType !== "measure" ? `<p><b>Action recommandée :</b> ${esc(v.actionLabel)}.</p>` : ""}</div>
+      ${prop || v.actionType === "drill" ? `<p><b>${prop ? "Prochain réglage à essayer" : "Action recommandée"} :</b> ${esc(prop ? ACTION[prop.field](prop.delta, bike.position === "tt") : v.actionLabel)}.</p>` : ""}</div>
       ${(() => { const r = reliability(a), q = a.quality || {}; return `<p style="font-size:9.5pt"><b>Fiabilité de la mesure : ${r.label}.</b> ${isNum(q.completenessPct) ? `Complétude ${fmt(q.completenessPct, 0, " %")} · ` : ""}${isNum(q.cyclesValid) ? `${q.cyclesValid}/${isNum(q.cyclesDetected) ? q.cyclesDetected : q.cyclesValid} cycles valides · ` : ""}inclinaison corrigée ${fmtSigned(q.tiltDeg || 0, 1, "°")}${isNum(q.pxPerMm) ? ` · échelle ${fmt(q.pxPerMm, 3)} px/mm` : ""}.${r.reasons.length ? " " + esc(r.reasons.map((x) => x.why).join(" ")) : ""}</p>`; })()}
       <p style="font-size:9pt;color:#64748b">Mesure : ${esc(a.label)} · ${fmtDate(a.createdAt)} · ${a.sampleCount} PMB · ${a.method === "auto" ? "détection automatique" : a.method === "manual" ? "pointage manuel" : "démonstration"}.</p></section>
     <section><h2>Mesures</h2><table><thead><tr><th>Indicateur</th><th>Valeur</th><th>Plage de référence</th><th>Statut</th></tr></thead><tbody>
       ${row("Flexion du genou au PMB", fmt(m.kneeBdcMedian, 1, "°") + (isNum(m.kneeBdcStd) ? ` (±${fmt(m.kneeBdcStd)}°)` : ""), `${T.knee[0]}–${T.knee[1]}°`, inR(m.kneeBdcMedian, T.knee))}
       ${row("Angle de cheville au PMB", fmt(m.ankleBdcMedian, 1, "°"), "Repère de suivi", null)}
       ${row("Inclinaison du buste", fmt(m.torsoMedian, 1, "°"), `${T.torso[0]}–${T.torso[1]}° (indicatif)`, inR(m.torsoMedian, [T.torso[0] - 2, T.torso[1] + 2]))}
+      ${isNum(m.armMedian) ? row("Ouverture du bras", fmt(m.armMedian, 1, "°"), `${T.arm[0]}–${T.arm[1]}° (indicatif)`, inR(m.armMedian, [T.arm[0] - 5, T.arm[1] + 5])) : ""}
+      ${isNum(m.hipTopMedian) ? row("Hanche en haut du coup de pédale", fmt(m.hipTopMedian, 1, "°"), "Repère de suivi", null) : ""}
       ${row("Dérive du buste", fmtSigned(m.torsoDriftDeg, 1, "°"), `> ${fmt(T.maxTorsoDriftDropDeg)}°`, isNum(m.torsoDriftDeg) ? m.torsoDriftDeg >= T.maxTorsoDriftDropDeg : null)}
       ${row("Oscillation du bassin", fmt(m.hipOscPct, 1, " %"), `≤ ${fmt(T.maxHipOscPct)} %`, isNum(m.hipOscPct) ? m.hipOscPct <= T.maxHipOscPct : null)}
       ${row("Variabilité des cycles", fmt(m.cycleCvPct, 1, " %"), `≤ ${fmt(T.maxCycleCvPct)} %`, isNum(m.cycleCvPct) ? m.cycleCvPct <= T.maxCycleCvPct : null)}
@@ -1710,7 +2151,8 @@ function buildReport() {
         .filter((r) => isNum(r[1]) || isNum(r[2])).map((r) => `<tr><td>${r[0]}</td><td>${fmt(r[1], r[4], r[3])}</td><td>${fmt(r[2], r[4], r[3])}</td><td>${isNum(r[1]) && isNum(r[2]) ? fmtSigned(r[2] - r[1], r[4], r[3]) : "—"}</td></tr>`).join("")}
     </tbody></table></section>` : ""}
     ${adjs.length ? `<section><h2>Historique des réglages</h2><table><thead><tr><th>Date</th><th>Réglage</th><th>Changement</th><th>Motif</th></tr></thead><tbody>
-      ${adjs.map((x) => `<tr><td>${fmtDate(x.date)}</td><td>${esc(x.label)}</td><td>${fmtMm(x.from)} → ${fmtMm(x.to)}</td><td>${esc(x.reason || "")}</td></tr>`).join("")}</tbody></table></section>` : ""}
+      ${adjs.map((x) => `<tr><td>${fmtDate(x.date)}</td><td>${esc(x.label)}</td><td>${isNum(x.to) ? fmtMm(x.from) + " → " + fmtMm(x.to) : fmtSigned(x.delta, 0, " mm")}</td><td>${esc(x.reason || "")}</td></tr>`).join("")}</tbody></table></section>` : ""}
+    ${tests.length ? `<section><h2>Essais, un réglage à la fois</h2><table><thead><tr><th>Dates</th><th>Réglage</th><th>Confort avant / depuis</th><th>Décision</th></tr></thead><tbody>${tests.map((t) => { const p = proof(t); return `<tr><td>${fmtDay(t.start)}${t.end ? " au " + fmtDay(t.end) : ""}</td><td>${esc(actionTxt(t))}</td><td>${t.cf}/5 · ${p.cf != null ? fmt(p.cf) + "/5" : "—"}</td><td>${{ run: "En cours", keep: "Gardé", revert: "Annulé", stop: "Interrompu" }[t.status]}</td></tr>`; }).join("")}</tbody></table></section>` : ""}
     <div class="foot">Rapport généré par AS Fit. Repères indicatifs inspirés des plages couramment utilisées en étude posturale ; ce document ne remplace pas un bike fit réalisé par un professionnel ni un avis médical.</div>
   </div>`;
 }
@@ -1731,6 +2173,7 @@ function render() {
   else if (tab === "mesure") { view.innerHTML = viewMesure(); after.innerHTML = viewMesureAfter(); }
   else if (tab === "resultats") view.innerHTML = viewResultats();
   else if (tab === "seances") view.innerHTML = viewSeances();
+  else if (tab === "bilan") view.innerHTML = viewQuiz();
   else view.innerHTML = viewProfil();
   const showMeasure = tab === "mesure" && state.viewMode === "profile";
   $("#measure-host").hidden = !showMeasure;
@@ -1758,7 +2201,6 @@ document.addEventListener("click", async (e) => {
     case "close-help":
       if (el.classList.contains("overlay") && e.target !== el) return;
       state.helpKey = null; renderHelp(); break;
-    case "apply-adjustment": applyAdjustment(); break;
     case "check": { const i = Number(el.dataset.i); if (i >= 0 && i < CHECKLIST.length) { state.checklist[i] = !state.checklist[i]; persist(); render(); } break; }
     case "check-reset": state.checklist = CHECKLIST.map(() => false); persist(); render(); break;
     case "dismiss-pending": state.pendingAdjustment = null; persist(); render(); break;
@@ -1791,6 +2233,7 @@ document.addEventListener("click", async (e) => {
     case "timer-reset": resetTimer(); break;
     case "timer-skip": skipBlock(); break;
     case "print": printReport(); break;
+    default: suiviAct(action, el); break;
     case "add-bike": {
       const b = newBike("Vélo " + (state.bikes.length + 1), { saddleHeightMm: activeBike().saddleHeightMm, at: Date.now() });
       state.bikes.push(b); state.activeBikeId = b.id; persist(); render();
@@ -1807,6 +2250,7 @@ document.addEventListener("click", async (e) => {
       state.bikes = state.bikes.filter((x) => x.id !== id);
       state.analyses = state.analyses.filter((a) => a.bikeId !== id);
       state.adjustments = state.adjustments.filter((a) => a.bikeId !== id);
+      state.trials.forEach((t) => { if (t.bikeId === id) state.del[t.id] = Date.now(); }); state.trials = state.trials.filter((t) => t.bikeId !== id);
       delete state.baselineByBike[id];
       if (state.pendingAdjustment && state.pendingAdjustment.bikeId === id) state.pendingAdjustment = null;
       if (state.activeBikeId === id) state.activeBikeId = state.bikes[0].id;
@@ -1828,9 +2272,10 @@ document.addEventListener("click", async (e) => {
   }
 });
 
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   const t = e.target, kind = t.dataset && t.dataset.change;
   if (!kind) return;
+  if (kind === "qz") { if (QZ) QZ[t.dataset.field] = t.value; return; }
   const k = t.dataset.field;
   if (kind === "switch-bike") { state.activeBikeId = t.value; persist(); render(); return; }
   if (kind === "select-analysis") { state.currentId = t.value; persist(); render(); return; }
@@ -1846,18 +2291,25 @@ document.addEventListener("change", (e) => {
     persist(); render(); return;
   }
   if (kind === "bike") {
-    const bike = activeBike();
+    const bike = activeBike(), tr = runningTrial(bike.id);
+    if (tr && ACTION[k]) {
+      const val = t.value;
+      if (!(await confirmDialog("Un essai est en cours. Changer un réglage maintenant l'arrête : on ne saurait plus ce qui a fait effet.", { title: "Arrêter l'essai ?", ok: "Changer quand même" }))) { render(); return; }
+      tr.status = "stop"; tr.end = new Date().toISOString(); tr.at = Date.now(); state.pendingAdjustment = null; t.value = val;
+    }
     bike.at = Date.now(); bike.auto = false;
     if (k === "name") bike.name = t.value.trim().slice(0, 60) || "Mon vélo";
     else if (k === "notes") bike.notes = t.value.slice(0, 400);
     else if (k === "position") bike.position = POSITIONS[t.value] ? t.value : "endurance";
     else {
-      const lim = { saddleHeightMm: [300, 1200], saddleSetbackMm: [-50, 200], reachMm: [200, 900], wheelDiameterMm: [300, 800] }[k];
+      const lim = { saddleHeightMm: [300, 1200], saddleSetbackMm: [-50, 200], reachMm: [200, 900], dropMm: [-200, 300], wheelDiameterMm: [300, 800] }[k];
+      if (k === "dropMm" && !String(t.value).trim()) { bike.dropMm = null; persist(); render(); return; }
       const n = Number(String(t.value).replace(",", "."));
       if (!Number.isFinite(n) || n < lim[0] || n > lim[1]) { toast(`Valeur attendue entre ${lim[0]} et ${lim[1]} mm.`, "alert"); render(); return; }
       const to = Math.round(n * 10) / 10;
       if (to !== bike[k]) {
         if (k === "wheelDiameterMm") { bike[k] = to; Measure.syncWheel(); toast("Diamètre de roue enregistré.", "ok"); }
+        else if (bike[k] == null) { bike[k] = to; toast("Réglage enregistré.", "ok"); }
         else { logAdjustment(bike, k, bike[k], to, "Modification manuelle"); bike[k] = to; toast("Réglage enregistré.", "ok"); }
       }
     }
@@ -1963,12 +2415,13 @@ function analyzePoseSeries(samples, W, H, fps) {
   let sl = 0, sr = 0;
   samples.forEach((s) => { if (!s.lm) return; L.forEach((i) => { sl += s.lm[i] ? s.lm[i].v : 0; }); R.forEach((i) => { sr += s.lm[i] ? s.lm[i].v : 0; }); });
   const side = sl >= sr ? "gauche" : "droit";
-  const I = sl >= sr ? { shoulder: 11, hip: 23, knee: 25, ankle: 27, toe: 31 } : { shoulder: 12, hip: 24, knee: 26, ankle: 28, toe: 32 };
+  const I = sl >= sr ? { shoulder: 11, hip: 23, knee: 25, ankle: 27, toe: 31, elbow: 13, wrist: 15 } : { shoulder: 12, hip: 24, knee: 26, ankle: 28, toe: 32, elbow: 14, wrist: 16 };
   const rows = samples.map((s) => {
     if (!s.lm) return null;
     const pts = {}; let vmin = 1;
     for (const k in I) {
       const p = s.lm[I[k]];
+      if (k === "elbow" || k === "wrist") { if (p && p.v >= 0.5) pts[k] = { x: p.x * W, y: p.y * H }; continue; } // bras facultatif : un coude masqué ne doit pas écarter l'image
       if (!p) return null;
       pts[k] = { x: p.x * W, y: p.y * H };
       if (k === "hip" || k === "knee" || k === "ankle") vmin = Math.min(vmin, p.v == null ? 1 : p.v);
@@ -2018,7 +2471,7 @@ function analyzePoseSeries(samples, W, H, fps) {
     if (!r) return;
     const ang = anglesFromPoints(r.pts, 0);
     if (!isNum(ang.knee)) return;
-    frames.push({ t: r.t, points: clonePts(r.pts), knee: ang.knee, ankle: ang.ankle, torso: ang.torso, auto: true });
+    frames.push({ t: r.t, points: clonePts(r.pts), knee: ang.knee, ankle: ang.ankle, torso: ang.torso, arm: ang.arm, elbow: ang.elbow, auto: true });
   });
 
   const intervals = [];
@@ -2031,7 +2484,11 @@ function analyzePoseSeries(samples, W, H, fps) {
     const seg = hipY.slice(peaks[k - 1].i, peaks[k].i + 1).filter((v) => v != null);
     if (seg.length >= 4 && femur) osc.push(((Math.max(...seg) - Math.min(...seg)) / femur) * 100);
   }
+  // Hanche la plus fermée de chaque tour : angle épaule, hanche, genou, lissé sur 3 images
+  const hipA = smoothMA(interpGaps(rows.map((r) => (r ? angleAt(r.pts.shoulder, r.pts.hip, r.pts.knee) : null)), gapMax), 3), tops = [];
+  for (let k = 1; k < peaks.length; k++) { const seg = hipA.slice(peaks[k - 1].i, peaks[k].i + 1).filter((v) => v != null); if (seg.length >= 4) tops.push(Math.min(...seg)); }
   return {
+    hipTop: r1(median(tops)),
     side, frames, cadenceRpm: r1(cadenceRpm), cycleCvPct: r1(cycleCvPct), hipOscPct: r1(median(osc)),
     detectedRatio, meanVis: mean(valid.map((r) => r.vis)), cycles: peaks.length,
     interpolatedPct: (100 * interpolated) / Math.max(1, samples.length),
@@ -2094,7 +2551,7 @@ const Measure = (function () {
         <div class="auto-panel" id="m-auto">
           <div class="row between wrap">
             <div style="min-width:0;flex:1"><div class="row" style="gap:8px"><span style="color:var(--accent-2)">${icon("sparkles", 18)}</span><b>Détection automatique</b></div>
-            <div id="m-auto-text" class="xs muted" style="margin-top:3px">Repère hanche, genou, cheville, pied et épaule sur chaque image, isole les PMB et mesure bassin et régularité. 1<sup>re</sup> utilisation : téléchargement du modèle (connexion requise).</div></div>
+            <div id="m-auto-text" class="xs muted" style="margin-top:3px">Repère les articulations, de l'épaule au pied, sur chaque image, isole les PMB et mesure bassin et régularité. 1<sup>re</sup> utilisation : téléchargement du modèle (connexion requise).</div></div>
             <div class="row"><button class="btn btn-primary" id="m-auto-btn" data-m="auto">${icon("sparkles", 16)}Lancer</button><button class="btn btn-ghost" id="m-auto-cancel" data-m="auto-cancel" hidden>Arrêter</button></div>
           </div>
           <div class="progress mt-s" id="m-progress" hidden><div id="m-progress-bar"></div></div>
@@ -2312,7 +2769,7 @@ const Measure = (function () {
     M.drag = null; M.pointer = null;
     if (M.sel != null && M.frames[M.sel]) {
       const f = M.frames[M.sel], ang = anglesFromPoints(M.points, M.tiltDeg);
-      Object.assign(f, { points: clonePts(M.points), knee: ang.knee, ankle: ang.ankle, torso: ang.torso, edited: true });
+      Object.assign(f, { points: clonePts(M.points), knee: ang.knee, ankle: ang.ankle, torso: ang.torso, arm: ang.arm, elbow: ang.elbow, edited: true });
       markOutliers(M.frames);
     }
     draw(); updatePanel();
@@ -2358,7 +2815,7 @@ const Measure = (function () {
     syncWheel(); draw(); updatePanel();
   }
   function recomputeFrames() {
-    M.frames.forEach((f) => { if (f.points) { const g = anglesFromPoints(f.points, M.tiltDeg); f.knee = g.knee; f.ankle = g.ankle; f.torso = g.torso; } });
+    M.frames.forEach((f) => { if (f.points) { const g = anglesFromPoints(f.points, M.tiltDeg); f.knee = g.knee; f.ankle = g.ankle; f.torso = g.torso; f.arm = g.arm; f.elbow = g.elbow; } });
     if (M.frames.length) markOutliers(M.frames);
   }
 
@@ -2379,7 +2836,7 @@ const Measure = (function () {
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore();
     };
     ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = 4;
-    line(hip, knee, "#fbbf24", 3.5); line(knee, ankle, "#34d399", 3.5); line(ankle, toe, "#c084fc", 3); line(hip, sh, "#f472b6", 3.5);
+    line(hip, knee, "#fbbf24", 3.5); line(knee, ankle, "#34d399", 3.5); line(ankle, toe, "#c084fc", 3); line(hip, sh, "#f472b6", 3.5); line(sh, P("elbow"), "#fb923c", 3); line(P("elbow"), P("wrist"), "#22d3ee", 3);
     if (hip && sh) {
       const dir = sh.x >= hip.x ? 1 : -1, ph = (M.tiltDeg * Math.PI) / 180;
       line({ x: hip.x - dir * 10 * Math.cos(ph), y: hip.y + dir * 10 * Math.sin(ph) }, { x: hip.x + dir * 90 * Math.cos(ph), y: hip.y - dir * 90 * Math.sin(ph) }, "rgba(248,250,252,.55)", 1.5, [5, 4]);
@@ -2446,7 +2903,7 @@ const Measure = (function () {
     els.readout.innerHTML = `
       <div class="r"><span class="dot d-${kTone}"></span>Genou <b>${fmt(v.knee)}°</b><span class="xs dim">cible ${T.knee[0]}–${T.knee[1]}°</span></div>
       <div class="r">Cheville <b>${fmt(v.ankle)}°</b></div>
-      <div class="r">Buste <b>${fmt(v.torso)}°</b></div>`;
+      <div class="r">Buste <b>${fmt(v.torso)}°</b></div>${isNum(v.arm) ? `<div class="r">Bras <b>${fmt(v.arm)}°</b></div>` : ""}`;
     els.record.disabled = !isNum(v.knee) || M.busy;
     els.record.innerHTML = M.sel != null ? `${icon("check", 16)}PMB n°${M.sel + 1} à jour` : `${icon("plus", 16)}Enregistrer ce PMB`;
   }
@@ -2500,7 +2957,7 @@ const Measure = (function () {
     if (M.sel != null) { toast(`PMB n°${M.sel + 1} mis à jour.`, "ok"); M.sel = null; updatePanel(); return; }
     const t = M.kind === "video" ? els.video.currentTime || 0 : 0;
     if (M.kind === "video" && M.frames.some((f) => Math.abs(f.t - t) < 0.01)) { toast("Ce moment est déjà enregistré : avance au PMB suivant.", "alert"); return; }
-    M.frames.push({ t, points: clonePts(M.points), knee: v.knee, ankle: v.ankle, torso: v.torso });
+    M.frames.push({ t, points: clonePts(M.points), knee: v.knee, ankle: v.ankle, torso: v.torso, arm: v.arm, elbow: v.elbow });
     M.frames.sort((a, b) => a.t - b.t);
     markOutliers(M.frames);
     renderFrames();
@@ -2539,9 +2996,9 @@ const Measure = (function () {
         if (!lm) throw new Error("none");
         const sample = [{ t: 0, lm: lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility == null ? 1 : p.visibility })) }];
         const left = [23, 25, 27].reduce((s, i) => s + sample[0].lm[i].v, 0), right = [24, 26, 28].reduce((s, i) => s + sample[0].lm[i].v, 0);
-        const I = left >= right ? { shoulder: 11, hip: 23, knee: 25, ankle: 27, toe: 31 } : { shoulder: 12, hip: 24, knee: 26, ankle: 28, toe: 32 };
+        const I = left >= right ? { shoulder: 11, hip: 23, knee: 25, ankle: 27, toe: 31, elbow: 13, wrist: 15 } : { shoulder: 12, hip: 24, knee: 26, ankle: 28, toe: 32, elbow: 14, wrist: 16 };
         M.points = {};
-        Object.keys(I).forEach((k) => { const p = sample[0].lm[I[k]]; M.points[k] = { x: p.x * M.w, y: p.y * M.h }; });
+        Object.keys(I).forEach((k) => { const p = sample[0].lm[I[k]]; if ((k === "elbow" || k === "wrist") && p.v < 0.5) return; M.points[k] = { x: p.x * M.w, y: p.y * M.h }; });
         M.activeKey = null;
         setBusy(false); draw(); updatePanel();
         toast("Points placés automatiquement : vérifie-les et ajuste si besoin.", "ok");
@@ -2593,7 +3050,7 @@ const Measure = (function () {
     if (!all.length) {
       const v = anglesFromPoints(M.points, M.tiltDeg);
       if (!isNum(v.knee)) return;
-      all = [{ t: M.kind === "video" ? els.video.currentTime : 0, points: clonePts(M.points), knee: v.knee, ankle: v.ankle, torso: v.torso }];
+      all = [{ t: M.kind === "video" ? els.video.currentTime : 0, points: clonePts(M.points), knee: v.knee, ankle: v.ankle, torso: v.torso, arm: v.arm, elbow: v.elbow }];
     }
     const frames = all.filter((f) => !f.outlier);
     const knees = frames.map((f) => f.knee);
@@ -2615,12 +3072,13 @@ const Measure = (function () {
     const a = {
       id: uid("an"), bikeId: bike.id, createdAt: new Date().toISOString(),
       label: (M.kind === "photo" ? "Photo" : isAuto ? "Vidéo · auto" : "Vidéo") + " · " + M.fileName.replace(/\.[^.]+$/, "").slice(0, 36),
-      source: M.kind, method: isAuto ? "auto" : "manual", sampleCount: frames.length, saddleHeightMm: bike.saddleHeightMm,
+      source: M.kind, method: isAuto ? "auto" : "manual", sampleCount: frames.length, saddleHeightMm: bike.saddleHeightMm, setup: setupOf(bike), phase: state.shot === "normal" ? null : state.shot,
       metrics: {
         kneeBdcMedian: r1(median(knees)), kneeBdcStd: r1(stdev(knees)),
         ankleBdcMedian: r1(median(frames.map((f) => f.ankle))), torsoMedian: r1(median(frames.map((f) => f.torso))),
         torsoDriftDeg: r1(M.kind === "video" ? torsoDriftFromFrames(frames) : null),
-        hipOscPct: pel ? pel.pct : null, cycleCvPct: isAuto ? M.auto.cycleCvPct : null, cadenceRpm: r1(cadence)
+        hipOscPct: pel ? pel.pct : null, cycleCvPct: isAuto ? M.auto.cycleCvPct : null, cadenceRpm: r1(cadence),
+        armMedian: r1(median(frames.map((f) => f.arm))), elbowMedian: r1(median(frames.map((f) => f.elbow))), hipTopMedian: isAuto ? M.auto.hipTop : null
       },
       kneeSeries: knees,
       quality: {
@@ -2634,8 +3092,10 @@ const Measure = (function () {
         hipOscMm: pel ? pel.mm : null, checklist: checked
       }
     };
+    const was = state.shot;
+    state.shot = "normal";
     addAnalysis(a);
-    toast("Analyse générée.", "ok");
+    toast(was === "debut" ? "Début enregistré. Filme aussi la fin de la séance." : "Analyse générée.", "ok");
   }
 
   async function onClick(e) {
@@ -2693,9 +3153,9 @@ const Measure = (function () {
    ========================================================================== */
 // Tout ce qui existait et n'existe plus est marqué supprimé, sinon la fusion entre appareils le ferait revenir.
 function markGone(old) {
-  const now = Date.now(), keep = new Set([...state.bikes, ...state.analyses, ...state.adjustments].map((x) => x.id));
+  const now = Date.now(), keep = new Set([...state.bikes, ...state.analyses, ...state.adjustments, ...state.trials].map((x) => x.id));
   state.del = Object.assign({}, old.del);
-  [...old.bikes, ...old.analyses, ...old.adjustments].forEach((x) => { if (!keep.has(x.id)) state.del[x.id] = now; });
+  [...old.bikes, ...old.analyses, ...old.adjustments, ...old.trials].forEach((x) => { if (!keep.has(x.id)) state.del[x.id] = now; });
   keep.forEach((id) => { delete state.del[id]; });
   const have = new Set(state.sessions.map((x) => x.id));
   state.tro = ASTRO.merge(old.tro, state.tro);
@@ -2712,6 +3172,9 @@ function mergeStates(a, b) {
   [...x.bikes, ...o.bikes].forEach((e) => { if (!m.del[e.id] && (!byBike[e.id] || (e.at || 0) >= (byBike[e.id].at || 0))) byBike[e.id] = e; });
   m.analyses = uni("analyses").sort((p, q) => q.createdAt.localeCompare(p.createdAt)).slice(0, MAX_ANALYSES);
   m.adjustments = uni("adjustments").sort((p, q) => String(q.date).localeCompare(String(p.date))).slice(0, MAX_ADJUSTMENTS);
+  { const by = {}; // le plus récemment modifié gagne, sans perdre les sorties notées sur l'autre appareil
+    [...x.trials, ...o.trials].forEach((t) => { const p = by[t.id]; if (m.del[t.id]) return; if (!p) { by[t.id] = t; return; } const n = (t.at || 0) >= (p.at || 0) ? t : p, v = n === t ? p : t, out = new Set(n.ex), ids = new Set(n.log.map((e) => e.id)); by[t.id] = Object.assign({}, n, { log: [...n.log, ...v.log.filter((e) => !ids.has(e.id) && !out.has(e.id))] }); });
+    m.trials = Object.values(by).sort((p, q) => q.start.localeCompare(p.start)).slice(0, 40); }
   m.tro = ASTRO.merge(x.tro, o.tro);
   m.sessions = uni("sessions").sort((p, q) => p.day.localeCompare(q.day));
   let bikes = Object.values(byBike);
@@ -2721,6 +3184,7 @@ function mergeStates(a, b) {
   const bk = new Set(m.bikes.map((e) => e.id));
   m.analyses = m.analyses.filter((z) => bk.has(z.bikeId));
   m.adjustments = m.adjustments.filter((z) => bk.has(z.bikeId));
+  m.trials = m.trials.filter((z) => bk.has(z.bikeId));
   if (!bk.has(m.activeBikeId)) m.activeBikeId = m.bikes[0].id;
   const an = new Set(m.analyses.map((z) => z.id));
   m.baselineByBike = {};
@@ -2759,14 +3223,14 @@ const AS = (function () {
   const saveLocal = () => { try { localStorage.setItem(storeKey(), JSON.stringify(payload())); } catch (_e) { /* plein */ } };
   // Résumé lu par AS Bike sur le même appareil.
   const summary = () => {
-    const b = activeBike(), a = bikeAnalyses().find((x) => x.source !== "demo");
+    const b = activeBike(), a = bikeAnalyses().find((x) => x.source !== "demo" && x.phase !== "fin"), t = runningTrial();
     try {
       if (!a && b.auto) localStorage.removeItem("as_fit_sum");
-      else localStorage.setItem("as_fit_sum", JSON.stringify({ u: USER ? USER.id : "", bike: b.name, h: b.saddleHeightMm, knee: a ? a.metrics.kneeBdcMedian : null, day: a ? a.createdAt.slice(0, 10) : null, st: a ? STATUS[evaluate(a.metrics, b, reliability(a)).key].label : null }));
+      else localStorage.setItem("as_fit_sum", JSON.stringify({ u: USER ? USER.id : "", bike: b.name, h: b.saddleHeightMm, knee: a ? a.metrics.kneeBdcMedian : null, day: a ? a.createdAt.slice(0, 10) : null, st: a ? STATUS[evaluate(a.metrics, b, reliability(a)).key].label : null, tr: t ? { x: actionTxt(t).toLowerCase(), s: t.start } : null }));
     } catch (_e) { /* ignore */ }
   };
   // Ne pas redessiner sous les doigts : ni pendant une analyse vidéo, ni pendant une saisie.
-  const refresh = () => { if (state.activeTab === "mesure" || $("#modal-host").innerHTML || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || "")) paint(); else render(); };
+  const refresh = () => { if (state.activeTab === "mesure" || $("#modal-host").innerHTML || state.activeTab === "bilan" || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || "")) paint(); else render(); };
   async function xp() {
     const o = own();
     if (o.length) { const { error } = await sb.from("as_events").upsert(o.map((e) => ({ ...e, user_id: USER.id, updated_at: new Date().toISOString() }))); if (error) throw error; }
@@ -2785,11 +3249,12 @@ const AS = (function () {
       if (error) throw error;
       if (!USER || USER.id !== uid0) return;
       if (data && data.data && data.data.app === "as-fit") {
-        const keep = { activeTab: state.activeTab, viewMode: state.viewMode, helpKey: state.helpKey, drillTimer: state.drillTimer, selectedDrillId: state.selectedDrillId };
+        const keep = { shot: state.shot, activeTab: state.activeTab, viewMode: state.viewMode, helpKey: state.helpKey, drillTimer: state.drillTimer, selectedDrillId: state.selectedDrillId };
         const m = mergeStates(state, hydrate(data.data));
-        if (m !== state) state = Object.assign(m, state.drillTimer.isRunning || m.selectedDrillId === keep.selectedDrillId ? keep : { activeTab: keep.activeTab, viewMode: keep.viewMode, helpKey: keep.helpKey });
+        if (m !== state) state = Object.assign(m, state.drillTimer.isRunning || m.selectedDrillId === keep.selectedDrillId ? keep : { shot: keep.shot, activeTab: keep.activeTab, viewMode: keep.viewMode, helpKey: keep.helpKey });
         saveLocal(); summary();
       }
+      await loadRides(sb).catch(() => {});
       pulled = true; sync = "ok";
       refresh();
     } catch (_e) { sync = "err"; refresh(); } finally { busy = false; }
@@ -2821,7 +3286,7 @@ const AS = (function () {
         try { ext = JSON.parse(localStorage.getItem(extKey()) || "[]") || []; } catch (_e) { ext = []; }
         const mine = loadState();
         const m = mergeStates(mine, loc);
-        state = Object.assign(m, { activeTab: loc.activeTab, viewMode: loc.viewMode });
+        state = Object.assign(m, { activeTab: loc.activeTab, viewMode: loc.viewMode, shot: loc.shot });
         if (loc.upd) { saveLocal(); try { localStorage.removeItem(STORAGE_KEY); } catch (_e) { /* ignore */ } }
         refresh();
         setTimeout(pull, 0);
@@ -2831,7 +3296,7 @@ const AS = (function () {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => {});
   }
   return {
-    start, paint,
+    start, paint, rides: () => { loadRides(sb, true).then(refresh).catch(() => {}); },
     changed() { summary(); clearTimeout(timer); timer = setTimeout(push, 900); },
     // Même barème qu'AS Bike ; une sortie identique déjà comptée le même jour ne rapporte pas deux fois.
     credit(d, min) {
@@ -2848,7 +3313,7 @@ const AS = (function () {
     bossCard() { const b = boss(); return `<section class="card"><div class="row between"><b class="logo-t">Boss de la semaine · ${esc(b.name)}</b><span class="xs muted" style="white-space:nowrap">${b.hp ? b.hp + " / " + b.max + " PV" : "Vaincu !"}</span></div><div class="bossbar" role="img" aria-label="${b.hp} points de vie sur ${b.max}"><i style="width:${Math.round(100 * b.hp / b.max)}%"></i></div><p class="xs muted" style="margin-bottom:0">Chaque séance, dans n’importe quelle appli AS, lui fait perdre des PV.</p></section>`; },
     account: () => `<section class="card"><div class="card-head"><div><h3 class="card-title">${icon("user", 18)}Compte</h3><p class="card-sub">${USER ? "Connecté : " + esc(USER.email) + (sync === "ok" ? " · sauvegardé en ligne" : sync === "err" ? " · sauvegarde en attente" : "") : "Non connecté : tes mesures restent sur cet appareil."}</p></div></div>
       <div class="row wrap">${window.asInstallable && window.asInstallable() ? `<button class="btn btn-primary" type="button" onclick="asInstall()">Installer l’appli</button>` : ""}<a class="btn" href="../">${USER ? "Ouvrir AS Coaching" : "Se connecter"}</a><a class="btn" href="../as-bike/">Ouvrir AS Bike</a></div></section>`,
-    _test: { merge: mergeStates, state: () => state }
+    _test: { merge: mergeStates, hydrate, state: () => state, advise: () => advise(adviceAnalysis(activeBike()), activeBike()), proof: () => proof(state.trials[0]), conclude: () => conclude(state.trials[0]), fatigue }
   };
 })();
 
@@ -2857,6 +3322,7 @@ const AS = (function () {
    ========================================================================== */
 window.ASFit = { as: AS, analyzePoseSeries, reliability, evaluate: (m) => evaluate(m, activeBike()) };
 Measure.init();
+loadRides(null).catch(() => {});
 render();
 AS.start();
 })();
