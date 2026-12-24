@@ -1000,6 +1000,7 @@ function addAnalysis(a) {
     a.afterAdjustmentId = state.pendingAdjustment.id;
     state.pendingAdjustment = null;
   }
+  if (a.source !== "demo") AS_USE('analyse');
   state.analyses.unshift(a);
   state.analyses = state.analyses.slice(0, MAX_ANALYSES);
   state.currentId = a.id;
@@ -1125,6 +1126,7 @@ function startTimer() {
   unlockAudio();
   const d = currentDrill(), t = state.drillTimer;
   if (t.secondsLeft <= 0) { t.blockIndex = 0; t.skipped = 0; t.secondsLeft = d.blocks[0].durationSec; }
+  if (t.blockIndex === 0 && t.secondsLeft === d.blocks[0].durationSec) AS_USE('debut');
   t.isRunning = true;
   t.endsAt = Date.now() + t.secondsLeft * 1000;
   clearInterval(timerId);
@@ -1153,6 +1155,7 @@ function finishTimer() {
   t.secondsLeft = 0; t.blockIndex = currentDrill().blocks.length - 1;
   pauseTimer(true);
   beep(660, 0.2); setTimeout(() => beep(880, 0.4), 260);
+  AS_USE('fin');
   const got = AS.credit(d, Math.round(rode / 60));
   toast("Séance terminée" + (got ? ` : +${got} XP` : "") + ". Refilme 15 s pour mesurer l'effet.", "ok");
   render();
@@ -1446,6 +1449,7 @@ function startTrial(c, a, cf) {
   if (to != null) bike[c.field] = to;
   state.baselineByBike[bike.id] = a.id;
   state.pendingAdjustment = { id: adj.id, bikeId: bike.id, deltaMm: c.delta };
+  AS_USE('essai');
   state.trials.unshift({ id: uid("tr"), bikeId: bike.id, field: c.field, delta: c.delta, from, to, title: c.title, why: c.why, start: new Date().toISOString(), end: null, status: "run", cf, base: a.id, adj: adj.id, log: [], ex: [], at: Date.now() });
   state.trials = state.trials.slice(0, 40);
   persist(); go("accueil"); AS.rides();
@@ -1607,7 +1611,7 @@ function saveQuiz() {
   if (b.position !== QZ.position) b.position = QZ.position;
   b.q = { at: Date.now(), goal: QZ.goal, dist: QZ.position === "tt" ? QZ.dist : "", legs: QZ.position === "tt" && QZ.legs, pains: Object.assign({}, QZ.pains), flag: QZ.flag, aero: "" };
   b.at = Date.now(); b.auto = false; state.rider.flex = QZ.flex; state.rider.heightCm = h === null ? null : Math.round(h * 10) / 10;
-  QZ = null; persist(); go("accueil"); toast("Réponses enregistrées.", "ok");
+  AS_USE('plan'); QZ = null; persist(); go("accueil"); toast("Réponses enregistrées.", "ok");
 }
 function quizCard() {
   const b = activeBike(), q = b.q;
@@ -3391,6 +3395,32 @@ window.AS_AVIS={app:'fit',name:'AS Fit',cache:'as-fit-',sb:()=>window.asSb&&asSb
  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-avis]');if(!b)return;e.preventDefault();open()});
 })();
 /*END-AS-AVIS*/</script>
+<script>/*AS-USAGE*/
+window.AS_USAGE={app:'fit',sb:()=>window.asSb&&asSb()};
+/* AS Coaching · usage count, shared by every AS app (same code everywhere: edit as-usage.js, then run patch_usage.py).
+   Usage: window.AS_USAGE={app, sb} before this code, then AS_USE('plan') where something happens. Openings are counted here.
+   Signed in only. Sends the app and the action, never their content. Nothing is written on the device.
+   The database (portal repo, supabase/usages.sql) adds up per day and answers false when the person refused. */
+(function(){
+ const C=window.AS_USAGE,Q=[];let who='',off='',busy=false,hid=0,box=null;
+ const flush=async()=>{if(busy||!Q.length||!box)return;busy=true;
+  try{const r=await box.auth.getSession(),u=r.data&&r.data.session&&r.data.session.user;
+   if(!u||u.id===off)Q.length=0;
+   while(Q.length){const a=Q[0],{data,error,status}=await box.rpc('usage_ajout',{p_app:C.app,p_action:a});
+    if(error&&(navigator.onLine===false||!status))break; /* no network: kept until it is back, or the page is closed */
+    if(error||data===false){off=u.id;Q.length=0}else if(Q[0]===a)Q.shift()}}
+  catch(e){}finally{busy=false}};
+ window.AS_USE=a=>{if(Q.length<40)Q.push(a);flush()};
+ const enter=u=>{if(u===who)return;Q.length=0;who=u;if(u)setTimeout(()=>AS_USE('ouvre'),0)};
+ /* some apps create their client a little later */
+ let n=0;const wait=()=>{box=C.sb&&C.sb()||null;if(!box){if(n++<60)setTimeout(wait,1000);return}
+  box.auth.onAuthStateChange((e,s)=>{enter(s&&s.user?s.user.id:'')})};
+ wait();
+ addEventListener('online',flush);
+ /* an installed app stays open for days: back after half an hour is a new opening */
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(hid&&Date.now()-hid>18e5&&who){hid=0;AS_USE('ouvre')}else flush()});
+})();
+/*END-AS-USAGE*/</script>
 <script>window.AS_INSTALL={name:'AS Fit',key:'fit',bottom:84};
 /* AS Coaching · install banner shared by every AS app.
    Shows "Installer" where the browser allows it (Android, Chrome, Edge) and the steps on iPhone/iPad.
